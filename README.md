@@ -60,7 +60,7 @@ If your terminal says it can't find `desk`, run `uv tool update-shell` and open 
 
 ### Or let Claude do it
 
-If you have Claude Code, paste this:
+You don't need to know the terminal for this. If you have Claude Code, which also comes in the Claude desktop app, paste this:
 
 ```text
 Install Desk on this computer from https://github.com/anurodhmohapatra/desk. Read its README first.
@@ -69,7 +69,8 @@ Ask me if I want the morning sync. If I don't, use: desk install --no-daily
 Then run desk open and tell me what to do next. I will do the Google key and the sign-in myself.
 ```
 
-Claude does the installing. The Google steps stay yours, because they are about your account.
+Claude runs the commands and asks for your OK when it needs one. The Google steps stay yours, because they are about your
+account. They happen on web pages, and Desk walks you through them.
 
 ### Do I need the morning sync?
 
@@ -151,7 +152,8 @@ Other apps use their key, their server and your trust. Here the key is yours, so
 can switch it off because their startup "is entering an exciting new chapter".
 
 **I am not a developer. Can I use it?**
-If you can follow steps and not panic at a terminal, yes. If the word "terminal" worries you, see the part about paid apps.
+Yes, if you can follow steps. You don't need to know the terminal either: if you have Claude Code, [let Claude install
+it](#or-let-claude-do-it). You still do the Google steps yourself, but those are web pages and buttons.
 
 **Can Desk delete my videos?**
 No. Google's permission page says it could, because Google sells that permission as a bundle. Desk has no delete button and no
