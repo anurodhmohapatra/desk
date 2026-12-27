@@ -45,9 +45,10 @@ class Desk(ThreadingHTTPServer):
     # On Windows, "reuse" would let a second program take the same port.
     allow_reuse_address = os.name != "nt"
 
-    def __init__(self, port):
+    def __init__(self, port, demo=None):
         super().__init__(("127.0.0.1", port), Handler)
         self.port, self.key = self.server_address[1], key()
+        self.demo = demo  # in the demo: what to say instead of changing anything
         self.last, self.codes, self.signins, self.signin_note = time.monotonic(), {}, {}, None
         self.working, self.lock = set(), threading.Lock()
 
@@ -82,7 +83,7 @@ class Desk(ThreadingHTTPServer):
             for j in db.rows("SELECT id FROM jobs WHERE state IN ('waiting','sending','finishing')"):
                 if j["id"] not in self.working:
                     self.begin(self.upload, j["id"])
-            if time.monotonic() - fresh > HOUR:
+            if not self.demo and time.monotonic() - fresh > HOUR:
                 fresh = time.monotonic()
                 self.begin(sync.sync, not due())
             if time.monotonic() - self.last > IDLE and not self.busy():
@@ -171,6 +172,8 @@ class Handler(BaseHTTPRequestHandler):
                 raise DeskError("That request came from another page.", "origin", 403)
             if self.headers.get("X-Desk") != "1":
                 raise DeskError("That request came from another page.", "origin", 403)
+            if self.server.demo and not re.fullmatch(r"/api/(launch|quit|videos/[\w-]+/words)", url.path):
+                raise DeskError(self.server.demo, "demo", 403)
         self.server.last = time.monotonic()
         if self.command == "GET" and PAGES.fullmatch(url.path):
             return self.static("index.html")
@@ -274,7 +277,8 @@ def state(h):
     jobs = [stats.job_card(j) for j in db.rows(
         "SELECT * FROM jobs WHERE state IN ('waiting','sending','finishing') ORDER BY id")]
     return {"key": bool(db.setting("has_key")), "channels": chans, "synced": db.setting("synced"),
-            "syncing": sync.running(), "jobs": jobs, "signin": h.server.signin_note}
+            "syncing": sync.running(), "jobs": jobs, "signin": h.server.signin_note,
+            "demo": h.server.demo}
 
 
 @route("GET", "/api/overview")

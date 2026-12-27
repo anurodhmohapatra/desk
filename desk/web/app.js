@@ -23,6 +23,7 @@ const thumb = v => v && v.thumb ? h`<img class="th ${v.format}" src="${v.thumb}"
 const link = (to, text, cls = '') => h`<a href="${to}" class="${cls}">${text}</a>`;
 
 async function api(path, body, {method, type, onsend} = {}) {
+  if (app.demo && body !== undefined && !path.endsWith('/words')) throw new Error(app.demo);
   let r;
   try {
     const file = body instanceof Blob;
@@ -63,7 +64,7 @@ function drawTop() {
   const at = p => p === '/' ? path === '/' : path.startsWith(p);
   const s = app.synced && new Date(app.synced), up = (app.jobs || []).find(j => j.state !== 'waiting') || (app.jobs || [])[0];
   const when = app.syncing ? 'Syncing…' : s ? `Synced ${same(s, new Date()) ? 'today' : near(s)}, ${hour(s)}` : 'Not synced yet';
-  $('#top').innerHTML = h`<div class="bar"><strong>Desk</strong><nav aria-label="Main">${TABS.map(([p, t]) => h`<a href="${p}"${at(p) ? new Html(' aria-current="page"') : ''}>${t}</a>`)}</nav>
+  $('#top').innerHTML = h`<div class="bar"><strong>Desk</strong>${app.demo && h`<span class="s m">Demo with made-up channels</span>`}<nav aria-label="Main">${TABS.map(([p, t]) => h`<a href="${p}"${at(p) ? new Html(' aria-current="page"') : ''}>${t}</a>`)}</nav>
     <div class="right">${up && h`<a class="s" href="/upload">${up.state === 'finishing' ? 'Finishing upload' : `Uploading ${Math.floor(100 * up.sent / up.size)}%`}</a>`}
     <button class="link" data-act="sync" title="Sync now"${app.syncing ? new Html(' disabled') : ''}>${when}</button>${theme}<a class="btn main" href="/upload">Upload</a></div></div>`;
 }
@@ -206,7 +207,7 @@ function drawVideo() {
   const v = data, s = v.stats, u = v.usuals, S = v.format === 'S', t = new Date(v.published), wait = v.publish_at;
   const stat = (name, value, usual) => h`<div><dt>${name}</dt><dd><b>${value}</b>${usual}</dd></div>`, use = (x, f) => x == null ? '' : 'usual ' + f(x);
   const out = wait ? `goes public ${near(new Date(wait))} at ${hour(new Date(wait))}` : v.privacy === 'private' ? 'private' : `published ${wday(t)} at ${hour(t)}`;
-  page.innerHTML = h`<section class="top">${v.thumb ? h`<img class="${v.format}" src="${v.thumb.replace(/mqdefault\.jpg$/, 'hqdefault.jpg')}" alt="Video thumbnail">` : ''}<div><p class="s m">${dot(v.colour)}${v.channel}, ${S ? 'Short' : 'video'}, ${out}. ${v.comments > 0 && h`${link('/comments', plural(v.comments, 'comment'))}. `}<a href="https://www.youtube.com/watch?v=${v.id}" target="_blank" rel="noopener">Open on YouTube</a></p><h1>${v.title}</h1>
+  page.innerHTML = h`<section class="top">${v.thumb ? h`<img class="${v.format}" src="${v.thumb.replace(/mqdefault\.jpg$/, 'hqdefault.jpg')}" alt="Video thumbnail">` : ''}<div><p class="s m">${dot(v.colour)}${v.channel}, ${S ? 'Short' : 'video'}, ${out}. ${v.comments > 0 && h`${link('/comments', plural(v.comments, 'comment'))}. `}${!app.demo && h`<a href="https://www.youtube.com/watch?v=${v.id}" target="_blank" rel="noopener">Open on YouTube</a>`}</p><h1>${v.title}</h1>
   <dl class="stats">${stat('Views now', n(v.views), v.usual != null ? `${times(v.usual)} usual at ${plural(v.usual_days, 'day')}` : v.early && v.privacy !== 'private' ? 'too early to compare' : '')}${S ? stat('Stayed', pct(s.stayed), use(u.stayed, pct)) : stat('Click rate', s.clicks == null ? '–' : one(s.clicks) + '%', use(u.clicks, x => one(x) + '%'))}${stat('Watched', pct(s.watched), use(u.watched, pct))}${stat('Likes per 100', one(s.likes), use(u.likes, one))}${stat('Subs gained', n(s.subs), use(u.subs, n))}</dl></div></section>
   <div class="cols"><div class="stack"><section><h2>Where people stop watching</h2>${plot(v)}</section>
   ${v.sources.length > 0 && h`<section><h2>Where views came from</h2><p class="s m" style="margin:2px 0 14px">Up to ${day(plain(v.upto))}</p><table><thead><tr><th scope="col">Source</th><th scope="col" class="n">Views</th><th scope="col" class="n">Share</th></tr></thead><tbody>${v.sources.map(x => h`<tr><th scope="row">${x.name}</th><td class="n">${n(x.views)}</td><td class="n">${one(x.share)}%</td></tr>`)}</tbody></table></section>`}</div>
@@ -279,6 +280,7 @@ ACTS.stop = (b, d) => doing(b, 'Stopping…', async () => { await api(`/api/jobs
 ACTS.moresubs = () => { $('#subs').insertAdjacentHTML('beforeend', subFields(++view.subs)); fillLanguages($$('[data-lang]')); };
 function hand(kind, file) {  // hands a file to Desk, with progress for big ones
   return new Promise((done, fail) => {
+    if (app.demo) return fail(new Error(app.demo));
     const x = new XMLHttpRequest(), bar = $('#prep');
     x.open('PUT', `/api/files/${kind}?name=${encodeURIComponent(file.name)}`); x.setRequestHeader('X-Desk', '1');
     if (kind === 'video') { bar.hidden = false; x.upload.onprogress = e => bar.value = e.loaded / e.total; }

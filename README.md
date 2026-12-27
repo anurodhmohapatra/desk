@@ -20,6 +20,17 @@ Still here? Good.
 
 [See all the screens](https://anurodhmohapatra.github.io/desk/). The channels in them are made up.
 
+## Try it first
+
+No Google key, no sign-in, nothing to install except [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git:
+
+```bash
+uvx --from git+https://github.com/anurodhmohapatra/desk desk demo
+```
+
+It opens the real Desk with two made-up channels. Click anything: nothing goes to YouTube, and the
+made-up numbers are thrown away when it stops. Already installed? Run `desk demo`.
+
 ## What you get
 
 - All your channels in one place: views, what is growing now, and the moment people leave your video

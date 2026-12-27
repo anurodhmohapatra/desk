@@ -579,6 +579,39 @@ def test_stops_when_idle_but_not_while_working(world, monkeypatch):
     assert not t.is_alive() and not (db.home() / "server.json").exists()
 
 
+def test_demo(world, tmp_path):
+    """The real command, in its own program, with a stand-in browser that only prints the address it is given."""
+    import os
+    import signal
+    env = {**os.environ, "BROWSER": "echo %s", "TMPDIR": str(tmp_path), "DESK_IDLE": "60"}
+    p = subprocess.Popen([sys.executable, "-m", "desk", "demo", "--tab"], stdout=subprocess.PIPE, text=True, env=env)
+    try:
+        address = next(line.strip() for line in p.stdout if line.startswith("http"))
+        base, web = address.split("/open")[0], requests.Session()
+        web.headers["X-Desk"] = "1"
+        assert web.get(address).status_code == 200 and list(tmp_path.glob("desk-demo-*/desk.db"))
+        state = web.get(base + "/api/state").json()
+        assert state["demo"] and state["key"] and [c["title"] for c in state["channels"]] == ["Tiny Kitchen", "Slow Trains"]
+        assert web.get(base + "/api/overview").json()["gaining"]["items"]
+        for path in ("schedule", "comments", "jobs", "languages"):
+            assert web.get(f"{base}/api/{path}").ok
+        rows = web.get(base + "/api/videos").json()["rows"]
+        for v in rows:
+            assert web.get(f"{base}/api/videos/{v['id']}").ok and web.post(f"{base}/api/videos/{v['id']}/words").ok
+        assert web.get(base + "/api/videos/demo0000002").json()["watching"]["said"]
+        for path in ("sync", "key", "signin", "uploads", "videos/demo0000002", "comments/demo0/reply", "comments/demo0/hide",
+                     f"channels/{state['channels'][0]['id']}/remove"):
+            r = web.post(f"{base}/api/{path}", json={"title": "x", "text": "x"})
+            assert r.status_code == 403 and r.json()["code"] == "demo", path
+        assert web.put(base + "/api/files/video?name=a.mp4", data=VIDEO).json()["code"] == "demo"
+        assert not world.calls and not db.rows("SELECT id FROM channels")  # neither YouTube nor the real Desk was touched
+        p.send_signal(signal.SIGINT)
+        assert p.wait(10) == 0 and not list(tmp_path.glob("desk-demo-*"))
+    finally:
+        p.kill()
+        p.stdout.close()
+
+
 def test_quit(app):
     app.post("/api/quit")
     for _ in range(100):

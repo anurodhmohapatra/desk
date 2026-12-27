@@ -67,7 +67,11 @@ def app_browser():
 
 
 def open_desk(tab=False):
-    base = find() or background()
+    return show(find() or background(), tab)
+
+
+def show(base, tab=False):
+    """Open a window on the Desk that is running at this address."""
     path = requests.post(base + "/api/launch", headers={"X-Desk-Key": key(), "X-Desk": "1"}, timeout=5).json()["path"]
     browser = None if tab else app_browser()
     if browser:

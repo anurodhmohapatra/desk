@@ -262,6 +262,11 @@ def do_open(a):
     launcher.open_desk(a.tab)
 
 
+def do_demo(a):
+    from . import demo
+    demo.run(a.tab)
+
+
 def do_serve(a):
     from . import server
     server.serve(a.port)
@@ -331,6 +336,8 @@ def parser():
         return c
 
     c = add("open", do_open, "open Desk in its own window")
+    c.add_argument("--tab", action="store_true", help="use a normal browser tab")
+    c = add("demo", do_demo, "look around with made-up channels, no Google key needed")
     c.add_argument("--tab", action="store_true", help="use a normal browser tab")
     c = add("serve", do_serve, "run the local server in this terminal")
     c.add_argument("--port", type=int, default=8757)
