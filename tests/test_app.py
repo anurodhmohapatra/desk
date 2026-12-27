@@ -628,11 +628,11 @@ def test_skill(world, tmp_path):
 def test_install_adds_the_skill(tmp_path, monkeypatch, capsys, claude):
     from desk import cli, launcher
     monkeypatch.setattr(cli, "SKILLS", str(tmp_path / ".claude/skills"))
-    monkeypatch.setattr(launcher, "install", lambda: ["The icon"])
+    monkeypatch.setattr(launcher, "install", lambda daily: ["The icon"])
     monkeypatch.setattr(launcher, "uninstall", lambda: None)
     if claude:
         (tmp_path / ".claude").mkdir()
-    cli.do_install(None)
+    cli.do_install(cli.parser().parse_args(["install"]))
     assert "The icon" in capsys.readouterr().out
     assert (tmp_path / ".claude/skills/desk/SKILL.md").exists() == claude
     cli.do_uninstall(None)
@@ -648,6 +648,8 @@ def test_mac_icon(world, tmp_path):
     assert plistlib.loads((tmp_path / "apps/Desk.app/Contents/Info.plist").read_bytes())
     job = plistlib.loads((tmp_path / "agents/app.desk.sync.plist").read_bytes())
     assert job["StartCalendarInterval"] == {"Hour": 9, "Minute": 7} and "sync" in job["ProgramArguments"]
+    launcher.install(tmp_path / "apps", tmp_path / "agents", start=False, daily=False)
+    assert (tmp_path / "apps/Desk.app").exists() and not (tmp_path / "agents/app.desk.sync.plist").exists()
 
 
 def test_srt_reading():

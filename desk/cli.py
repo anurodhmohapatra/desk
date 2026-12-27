@@ -297,7 +297,7 @@ def drop_skill(folder):
 
 def do_install(a):
     from . import launcher
-    lines = launcher.install()
+    lines = launcher.install(daily=not a.no_daily)
     if Path(SKILLS).expanduser().parent.is_dir():
         lines += add_skill(SKILLS)
     else:
@@ -334,7 +334,8 @@ def parser():
     c.add_argument("--tab", action="store_true", help="use a normal browser tab")
     c = add("serve", do_serve, "run the local server in this terminal")
     c.add_argument("--port", type=int, default=8757)
-    add("install", do_install, "add the Desk icon, a sync every morning and the Claude skill")
+    c = add("install", do_install, "add the Desk icon, a sync every morning and the Claude skill")
+    c.add_argument("--no-daily", action="store_true", help="leave out the morning sync, or take it away again")
     c = add("skill", do_skill, "add only the Claude skill, or add it for another AI tool")
     c.add_argument("--folder", default=SKILLS, help="where your AI tool keeps its skills")
     add("uninstall", do_uninstall, "take away the icon, the daily sync and the Claude skill")

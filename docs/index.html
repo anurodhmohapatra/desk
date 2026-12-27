@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Desk: how it looks</title>
+<meta name="description" content="A look at Desk, the free dashboard for your YouTube channels that runs on your own computer.">
+<style>
+:root{color-scheme:light dark;--bg:#fff;--ink:#16181D;--mut:#5B6068;--rule:#DFE2E6;--a:#2454C7}
+@media(prefers-color-scheme:dark){:root{--bg:#14161A;--ink:#E8EAED;--mut:#A3A9B2;--rule:#2D3138;--a:#8AABFF}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 'IBM Plex Sans',system-ui,sans-serif}
+main{max-width:1080px;margin:0 auto;padding:64px 16px}
+h1{font-size:clamp(28px,5vw,40px);line-height:1.2;letter-spacing:-.02em;margin:0 0 12px;text-wrap:balance}
+h2{font-size:22px;margin:0 0 4px}
+p{margin:0;max-width:62ch}
+a{color:var(--a)}
+.m{color:var(--mut)}
+section{margin-top:64px}
+img{display:block;width:100%;height:auto;margin-top:20px;border:1px solid var(--rule);border-radius:8px}
+</style>
+<main>
+<h1>Your channels, on your own computer</h1>
+<p>Desk is a free dashboard for YouTube channels. These are its real screens. The channels, numbers and comments in them are made up.</p>
+<p style="margin-top:12px"><a href="https://github.com/anurodhmohapatra/desk#install">Install Desk</a></p>
+<section><h2>Overview</h2><p class="m">All your channels, what is growing now and what goes out next.</p><img src="overview.png" width="1280" height="1130" alt="Overview screen with two channels, views for each day, videos gaining views and scheduled videos"></section>
+<section><h2>One video</h2><p class="m">Where people stop watching, and what was being said at that moment.</p><img src="video.png" width="1280" height="1180" loading="lazy" alt="Video screen with a retention curve, the words at each drop and a form to edit the video"></section>
+<section><h2>Videos</h2><p class="m">Each video next to what is usual for its channel at the same age.</p><img src="videos.png" width="1280" height="900" loading="lazy" alt="Table of Shorts with views, against usual, stayed and watched"></section>
+<section><h2>Schedule</h2><p class="m">Four weeks at a time. Click a waiting video to move it.</p><img src="schedule.png" width="1280" height="800" loading="lazy" alt="Calendar with published and scheduled videos"></section>
+<section><h2>Comments</h2><p class="m">The ones that still need a reply come first.</p><img src="comments.png" width="1280" height="800" loading="lazy" alt="List of comments with reply and hide buttons"></section>
+<section><h2>Upload</h2><p class="m">Video, thumbnail and subtitles together. You check everything once more before it is sent.</p><img src="upload.png" width="1280" height="900" loading="lazy" alt="Upload form"></section>
+<section><h2>Dark mode</h2><p class="m">It follows your computer, or you choose.</p><img src="overview-dark.png" width="1280" height="1130" loading="lazy" alt="The overview screen in dark mode"></section>
+</main>
+</html>

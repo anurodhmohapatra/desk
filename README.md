@@ -12,6 +12,12 @@ with some money, every month, until you remember to cancel. No hard feelings.
 
 Still here? Good.
 
+## How it looks
+
+![The overview screen, with made-up channels](docs/overview.png)
+
+All the screens are in [docs](docs), and `docs/index.html` shows them on one page. The channels in them are made up.
+
 ## What you get
 
 - All your channels in one place: views, what is growing now, and the moment people leave your video
@@ -39,10 +45,39 @@ If your terminal says it can't find `desk`, run `uv tool update-shell` and open 
 
 `desk install` adds the Desk icon, a sync every morning, and the Claude skill if you have Claude Code. On Linux, use `desk open` in place of the icon.
 
+### Or let Claude do it
+
+If you have Claude Code, paste this:
+
+```text
+Install Desk on this computer from https://github.com/anurodhmohapatra/desk. Read its README first.
+Check that Git and uv are here, and ask me before you install either one.
+Ask me if I want the morning sync. If I don't, use: desk install --no-daily
+Then run desk open and tell me what to do next. I will do the Google key and the sign-in myself.
+```
+
+Claude does the installing. The Google steps stay yours, because they are about your account.
+
+### Do I need the morning sync?
+
+No. Desk also syncs when you open it, and every hour while it is open. YouTube keeps your past numbers, so a few missed days
+fill themselves in. The morning sync only means fresh numbers are already waiting, and that "Gaining views now" is more exact.
+
+To leave it out, or take it away later:
+
+```bash
+desk install --no-daily
+```
+
+Without it, open Desk at least once a month. YouTube does not keep the click rate files forever, and Desk has to drop comments
+it has not refreshed for 30 days.
+
+### Good to know
+
 With Chrome or Edge, Desk opens in its own window. Otherwise it opens in a browser tab. It stops by itself 30 minutes after
 you close it, but never during an upload.
 
-To update later, run `uv tool upgrade desk`, then `desk install` again.
+To update later, run `uv tool upgrade desk`, then `desk install` again (with `--no-daily` if you left the morning sync out).
 
 ## Setup, also known as the price
 

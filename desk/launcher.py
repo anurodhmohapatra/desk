@@ -78,16 +78,19 @@ def open_desk(tab=False):
     return base
 
 
-def install(apps=None, agents=None, start=True):
-    """Add the icon, and a sync every morning. Returns what was made."""
+def install(apps=None, agents=None, start=True, daily=True):
+    """Add the icon and, unless `daily` is False, a sync every morning. Returns what was made."""
     if sys.platform == "darwin":
-        return _mac(Path(apps or Path.home() / "Applications"), Path(agents or Path.home() / "Library/LaunchAgents"), start)
+        return _mac(Path(apps or Path.home() / "Applications"), Path(agents or Path.home() / "Library/LaunchAgents"), start, daily)
     if sys.platform == "win32":
-        return _windows()
+        return _windows(daily)
     raise DeskError("Desk can add its icon on Mac and Windows. Here, run: desk open")
 
 
-def _mac(apps, agents, start):
+NO_SYNC = "No daily sync. Desk still syncs whenever it is open"
+
+
+def _mac(apps, agents, start, daily):
     app = apps / "Desk.app"
     if app.exists() and not (app / "Contents/Resources/made-by-desk").exists():
         raise DeskError(f"There is already another app at {app}, so nothing was changed.")
@@ -107,20 +110,24 @@ osascript -e 'display alert "Desk did not open" message "Install Desk again, the
     script.chmod(0o755)
     with as_file(files("desk").joinpath("web", "icon.icns")) as icon:
         shutil.copyfile(icon, app / "Contents/Resources/Desk.icns")
+    plist, who = agents / f"{LABEL}.plist", f"gui/{os.getuid()}"
+    if not daily:
+        if start:
+            subprocess.run(["launchctl", "bootout", f"{who}/{LABEL}"], capture_output=True)
+        plist.unlink(missing_ok=True)
+        return [f"The Desk icon: {app}", NO_SYNC]
     agents.mkdir(parents=True, exist_ok=True)
-    plist = agents / f"{LABEL}.plist"
     plist.write_bytes(plistlib.dumps({
         "Label": LABEL, "ProgramArguments": me("sync", "--quiet"), "ProcessType": "Background",
         "StartCalendarInterval": {"Hour": 9, "Minute": 7}, "StandardOutPath": str(db.home() / "sync.log"),
         "StandardErrorPath": str(db.home() / "sync.log")}))
     if start:
-        who = f"gui/{os.getuid()}"
         subprocess.run(["launchctl", "bootout", f"{who}/{LABEL}"], capture_output=True)
         subprocess.run(["launchctl", "bootstrap", who, str(plist)], check=True, capture_output=True)
     return [f"The Desk icon: {app}", "A sync every morning at 9:07, or when the computer next wakes"]
 
 
-def _windows():
+def _windows(daily):
     quiet = str(Path(sys.executable).with_name("pythonw.exe"))
     menu = Path(os.environ["APPDATA"]) / "Microsoft/Windows/Start Menu/Programs/Desk.lnk"
     icon = db.home() / "Desk.ico"
@@ -129,6 +136,9 @@ def _windows():
     subprocess.run(["powershell", "-NoProfile", "-Command",
                     f"$s=(New-Object -ComObject WScript.Shell).CreateShortcut({q(menu)});$s.TargetPath={q(quiet)};"
                     f"$s.Arguments='-m desk open';$s.IconLocation={q(icon)};$s.Save()"], check=True, capture_output=True)
+    if not daily:
+        subprocess.run(["schtasks", "/Delete", "/F", "/TN", "Desk sync"], capture_output=True)
+        return ["Desk in the Start menu", NO_SYNC]
     subprocess.run(["schtasks", "/Create", "/F", "/SC", "DAILY", "/ST", "09:07", "/TN", "Desk sync", "/TR",
                     f'"{quiet}" -m desk sync --quiet'], check=True, capture_output=True)
     return ["Desk in the Start menu", "A sync every morning at 9:07"]
