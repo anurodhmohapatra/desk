@@ -1,0 +1,156 @@
+# Desk
+
+A completely free dashboard for your channels. It runs on your own computer, and works with YouTube today.
+
+Free as in no plans, no trial, no "Pro", and no email in three days asking if everything is okay.
+
+**The catch:** you have to set it up yourself. You will make your own Google key, click through some Google pages and copy a
+few links. If you are a developer, you have survived worse. You have probably configured webpack.
+
+**If you want no burden at all,** this is not for you, and that is fine. Many good paid apps will take that burden, along
+with some money, every month, until you remember to cancel. No hard feelings.
+
+Still here? Good.
+
+## What you get
+
+- All your channels in one place: views, what is growing now, and the moment people leave your video
+- Upload, schedule and edit videos, with thumbnails and SRT subtitles
+- Read, answer and hide comments. Even that one person who writes the same word eleven times
+- A database of your numbers that you, or your AI tool, can ask anything
+- Dark mode, because we know who you are
+
+There is no Desk server and no Desk account. Your data goes between Google and your computer. We could not sell it even if
+we had a business model.
+
+## Install
+
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and Git. Then:
+
+```bash
+uv tool install git+https://github.com/anurodhmohapatra/desk
+```
+
+```bash
+desk install
+```
+
+If your terminal says it can't find `desk`, run `uv tool update-shell` and open a new terminal.
+
+`desk install` adds the Desk icon and a sync every morning. On Linux, use `desk open` in place of the icon.
+
+With Chrome or Edge, Desk opens in its own window. Otherwise it opens in a browser tab. It stops by itself 30 minutes after
+you close it, but never during an upload.
+
+## Setup, also known as the price
+
+Open Desk and it walks you through each step, with a button to the right Google page every time.
+
+1. **Get a free key from Google.** One channel is 3 steps. Several channels are 8, because Google wants your personal
+   dashboard to have a home page, a privacy policy and terms of service. Desk hands you all three pages, already written.
+2. **Sign in to each channel.** Google may warn you that the developer is not verified. The developer is you. Check that the
+   page shows your own email, then decide whether you trust yourself.
+
+You do this once. Then it is over, and you can tell people you "configured OAuth".
+
+## Use it from Claude Code
+
+The skill comes with Desk. One command puts it in place:
+
+```bash
+desk skill
+```
+
+Start a new session and ask normal questions:
+
+- "How are my channels doing?"
+- "Where do people leave my last Short, and what was I saying?"
+- "Upload film.mp4 to @you, public on Sunday at 10"
+
+Claude can read freely. For anything that changes your channel, the skill tells it to show you the details and wait for your
+yes. For another tool that uses skills, add `--folder` with the place it keeps them.
+
+## Commands
+
+`desk --help` lists everything. Reading works at once:
+
+```bash
+desk overview
+```
+
+Anything that changes YouTube first shows what it would do, then stops. Add `--yes` when you mean it:
+
+```bash
+desk upload film.mp4 --channel @you --title "My film" --kids no --at 2027-01-03T10:00
+```
+
+## FAQ
+
+**Is it really free?**
+Yes. You pay with one setup and a small piece of your patience.
+
+**What is the business model?**
+There isn't one. Please don't tell any investors.
+
+**Why do I have to make my own Google key? Other apps don't ask.**
+Other apps use their key, their server and your trust. Here the key is yours, so nobody else sits in the middle, and nobody
+can switch it off because their startup "is entering an exciting new chapter".
+
+**I am not a developer. Can I use it?**
+If you can follow steps and not panic at a terminal, yes. If the word "terminal" worries you, see the part about paid apps.
+
+**Can Desk delete my videos?**
+No. Google's permission page says it could, because Google sells that permission as a bundle. Desk has no delete button and no
+delete command. You will have to regret your old videos in YouTube Studio.
+
+**Will it upload the same video twice?**
+Not by accident. It recognises the exact file and stops you. If you insist, it lets you. It is a dashboard, not your mother.
+
+**My internet died in the middle of an upload.**
+It carries on from where it stopped. Open Desk again, or run `desk resume`.
+
+**Why are my numbers two days old?**
+YouTube takes two to three days to finish counting. Views are live. Refreshing faster does not help. We tried.
+
+**Will it make my channel grow?**
+No. It shows you exactly where people got bored. What you do with that pain is up to you.
+
+**Does it do Instagram or LinkedIn?**
+Not yet. The name is "Desk" and not "YouTube Something" so we could keep that option open without an awkward rebrand.
+
+**Does it work on Windows?**
+The code is written, but nobody has tried it on a real Windows computer yet. You could be the first. Think of the glory.
+
+**Something broke.**
+Open an issue and say what you did, what you expected and what happened. "It doesn't work" is a feeling, not a bug report.
+
+## The serious part
+
+| What | Where it is kept |
+|---|---|
+| Key and sign-ins | Keychain on Mac, Credential Manager on Windows, the system keyring on Linux |
+| Numbers, comments, upload history | `~/Library/Application Support/Desk` on Mac, `%LOCALAPPDATA%\Desk` on Windows |
+
+- Desk answers only to your own computer. Other websites and other devices can't use it.
+- `desk uninstall` takes away the icon and the daily sync. Removing a channel in Desk deletes its data and sign-in.
+- YouTube allows 100 uploads and 10,000 units of other work a day for each key. A sync uses few of them. Adding or replacing
+  subtitles uses about 450.
+
+## Working on Desk
+
+```bash
+git clone https://github.com/anurodhmohapatra/desk
+```
+
+```bash
+cd desk
+```
+
+```bash
+uv run pytest -n auto
+```
+
+The tests use a stand-in YouTube on your computer (`tests/fake_youtube.py`), so no real channel is harmed.
+
+Desk uses YouTube API Services. It is not made or endorsed by YouTube or Google. [MIT license](LICENSE): do what you like
+with it, and if it breaks, you may keep both pieces.

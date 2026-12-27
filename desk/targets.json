@@ -1,0 +1,7 @@
+{
+  "about": "YouTube Partner Program entry numbers. Check support.google.com/youtube/answer/72851 when YouTube changes them.",
+  "tiers": [
+    {"subscribers": 500, "shorts_views": 3000000, "watch_hours": 3000},
+    {"subscribers": 1000, "shorts_views": 10000000, "watch_hours": 4000}
+  ]
+}
