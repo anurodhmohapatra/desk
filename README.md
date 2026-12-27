@@ -37,10 +37,12 @@ desk install
 
 If your terminal says it can't find `desk`, run `uv tool update-shell` and open a new terminal.
 
-`desk install` adds the Desk icon and a sync every morning. On Linux, use `desk open` in place of the icon.
+`desk install` adds the Desk icon, a sync every morning, and the Claude skill if you have Claude Code. On Linux, use `desk open` in place of the icon.
 
 With Chrome or Edge, Desk opens in its own window. Otherwise it opens in a browser tab. It stops by itself 30 minutes after
 you close it, but never during an upload.
+
+To update later, run `uv tool upgrade desk`, then `desk install` again.
 
 ## Setup, also known as the price
 
@@ -55,20 +57,18 @@ You do this once. Then it is over, and you can tell people you "configured OAuth
 
 ## Use it from Claude Code
 
-The skill comes with Desk. One command puts it in place:
-
-```bash
-desk skill
-```
-
-Start a new session and ask normal questions:
+Nothing to copy, nothing to clone. `desk install` already put the skill in `~/.claude/skills`, so it works in every session, in
+any folder. Start a new session and ask normal questions:
 
 - "How are my channels doing?"
 - "Where do people leave my last Short, and what was I saying?"
 - "Upload film.mp4 to @you, public on Sunday at 10"
 
 Claude can read freely. For anything that changes your channel, the skill tells it to show you the details and wait for your
-yes. For another tool that uses skills, add `--folder` with the place it keeps them.
+yes.
+
+Added Claude Code later? Run `desk skill`. For another AI tool that uses skills, run `desk skill --folder` with the place it
+keeps them.
 
 ## Commands
 
@@ -132,7 +132,7 @@ Open an issue and say what you did, what you expected and what happened. "It doe
 | Numbers, comments, upload history | `~/Library/Application Support/Desk` on Mac, `%LOCALAPPDATA%\Desk` on Windows |
 
 - Desk answers only to your own computer. Other websites and other devices can't use it.
-- `desk uninstall` takes away the icon and the daily sync. Removing a channel in Desk deletes its data and sign-in.
+- `desk uninstall` takes away the icon, the daily sync and the skill. Removing a channel in Desk deletes its data and sign-in.
 - YouTube allows 100 uploads and 10,000 units of other work a day for each key. A sync uses few of them. Adding or replacing
   subtitles uses about 450.
 

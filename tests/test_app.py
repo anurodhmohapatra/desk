@@ -589,7 +589,28 @@ def test_skill(world, tmp_path):
     file.write_text("my own words", encoding="utf-8")
     desk("skill", "--folder", str(tmp_path))
     assert file.read_text(encoding="utf-8") == text
-    assert (file.parent / "SKILL.old.md").read_text(encoding="utf-8") == "my own words"
+    old = file.parent / "SKILL.old.md"
+    assert old.read_text(encoding="utf-8") == "my own words"
+    cli.drop_skill(tmp_path)
+    assert not file.exists() and old.exists()
+    file.write_text("changed", encoding="utf-8")
+    cli.drop_skill(tmp_path)
+    assert file.exists()
+
+
+@pytest.mark.parametrize("claude", [True, False])
+def test_install_adds_the_skill(tmp_path, monkeypatch, capsys, claude):
+    from desk import cli, launcher
+    monkeypatch.setattr(cli, "SKILLS", str(tmp_path / ".claude/skills"))
+    monkeypatch.setattr(launcher, "install", lambda: ["The icon"])
+    monkeypatch.setattr(launcher, "uninstall", lambda: None)
+    if claude:
+        (tmp_path / ".claude").mkdir()
+    cli.do_install(None)
+    assert "The icon" in capsys.readouterr().out
+    assert (tmp_path / ".claude/skills/desk/SKILL.md").exists() == claude
+    cli.do_uninstall(None)
+    assert not (tmp_path / ".claude/skills/desk").exists()
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="the Mac icon")

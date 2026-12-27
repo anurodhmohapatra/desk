@@ -267,27 +267,53 @@ def do_serve(a):
     server.serve(a.port)
 
 
+SKILLS = "~/.claude/skills"
+
+
+def skill_text():
+    return (Path(__file__).parent / "skill" / "SKILL.md").read_text(encoding="utf-8")
+
+
+def add_skill(folder):
+    """Put the skill where Claude Code finds it in every session. A changed one is kept beside it."""
+    file, lines = Path(folder).expanduser() / "desk" / "SKILL.md", []
+    file.parent.mkdir(parents=True, exist_ok=True)
+    if file.exists() and file.read_text(encoding="utf-8") != skill_text():
+        old = file.with_name("SKILL.old.md")
+        file.replace(old)
+        lines.append(f"There was a different skill, kept as {old}")
+    file.write_text(skill_text(), encoding="utf-8")
+    return [f"The Claude skill, for every session: {file}"] + lines
+
+
+def drop_skill(folder):
+    """Take the skill away, unless someone has changed it."""
+    file = Path(folder).expanduser() / "desk" / "SKILL.md"
+    if file.exists() and file.read_text(encoding="utf-8") == skill_text():
+        file.unlink()
+        if not any(file.parent.iterdir()):
+            file.parent.rmdir()
+
+
 def do_install(a):
     from . import launcher
-    print("Added:\n" + "\n".join("  " + x for x in launcher.install()))
+    lines = launcher.install()
+    if Path(SKILLS).expanduser().parent.is_dir():
+        lines += add_skill(SKILLS)
+    else:
+        lines.append("No Claude skill, because Claude Code is not on this computer. Run desk skill if you add it later")
+    print("Added:\n" + "\n".join("  " + x for x in lines))
 
 
 def do_skill(a):
-    new = (Path(__file__).parent / "skill" / "SKILL.md").read_text(encoding="utf-8")
-    file = Path(a.folder).expanduser() / "desk" / "SKILL.md"
-    file.parent.mkdir(parents=True, exist_ok=True)
-    if file.exists() and file.read_text(encoding="utf-8") != new:
-        old = file.with_name("SKILL.old.md")
-        file.replace(old)
-        print(f"There was a different one, kept as {old}")
-    file.write_text(new, encoding="utf-8")
-    print(f"Added: {file}\nStart a new session and ask how your channels are doing.")
+    print("\n".join(add_skill(a.folder)))
 
 
 def do_uninstall(a):
     from . import launcher
     launcher.uninstall()
-    print(f"The icon and the daily sync are gone. Your numbers are still in {db.home()}")
+    drop_skill(SKILLS)
+    print(f"The icon, the daily sync and the Claude skill are gone. Your numbers are still in {db.home()}")
 
 
 def parser():
@@ -308,10 +334,10 @@ def parser():
     c.add_argument("--tab", action="store_true", help="use a normal browser tab")
     c = add("serve", do_serve, "run the local server in this terminal")
     c.add_argument("--port", type=int, default=8757)
-    add("install", do_install, "add the Desk icon and a sync every morning")
-    c = add("skill", do_skill, "teach Claude Code to use Desk")
-    c.add_argument("--folder", default="~/.claude/skills", help="where your AI tool keeps its skills")
-    add("uninstall", do_uninstall, "take away the icon and the daily sync")
+    add("install", do_install, "add the Desk icon, a sync every morning and the Claude skill")
+    c = add("skill", do_skill, "add only the Claude skill, or add it for another AI tool")
+    c.add_argument("--folder", default=SKILLS, help="where your AI tool keeps its skills")
+    add("uninstall", do_uninstall, "take away the icon, the daily sync and the Claude skill")
     c = add("sync", do_sync, "fetch the newest numbers and comments")
     c.add_argument("--quick", action="store_true", help="only views and comments")
     c.add_argument("--quiet", action="store_true", help="print only problems")
