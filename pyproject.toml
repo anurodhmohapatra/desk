@@ -1,6 +1,6 @@
 [project]
 name = "desk"
-version = "0.1.0"
+version = "0.1.1"
 description = "A free dashboard for your channels that runs on your own computer: numbers, schedule, uploads, subtitles and comments."
 readme = "README.md"
 requires-python = ">=3.10"
