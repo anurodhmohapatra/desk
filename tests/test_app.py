@@ -117,7 +117,6 @@ def test_secrets_stay_out_of_the_database(app):
     assert b"test-secret" not in raw
     if os.name != "nt":  # Windows keeps this folder private by itself
         assert (db.home() / "window.key").stat().st_mode & 0o77 == 0
-    if os.name != "nt":  # Windows keeps this folder private by itself
         assert (db.home() / "desk.db").stat().st_mode & 0o77 == 0
 
 

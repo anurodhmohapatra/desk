@@ -16,7 +16,7 @@ Still here? Good.
 
 ## How it looks
 
-![The overview screen, with made-up channels](docs/overview.png)
+![A 30 second tour of Desk, with made-up channels](docs/demo.gif)
 
 [See all the screens](https://anurodhmohapatra.github.io/desk/). The channels in them are made up.
 
