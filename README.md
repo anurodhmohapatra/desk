@@ -1,3 +1,5 @@
+<img src="docs/logo.png" width="96" height="96" alt="Desk logo">
+
 # Desk
 
 A completely free dashboard for your channels. It runs on your own computer, and works with YouTube today.
@@ -16,7 +18,7 @@ Still here? Good.
 
 ![The overview screen, with made-up channels](docs/overview.png)
 
-All the screens are in [docs](docs), and `docs/index.html` shows them on one page. The channels in them are made up.
+[See all the screens](https://anurodhmohapatra.github.io/desk/). The channels in them are made up.
 
 ## What you get
 
