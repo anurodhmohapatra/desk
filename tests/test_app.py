@@ -1,11 +1,14 @@
 """Every endpoint, used through the real server against the stand-in YouTube."""
 import hashlib
 import json
+import os
+import signal
 import sqlite3
 import subprocess
 import sys
 import time
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 import pytest
 import requests
@@ -112,8 +115,10 @@ def test_secrets_stay_out_of_the_database(app):
     for c in (A, B):
         assert vault.load(c)["refresh"].encode() not in raw
     assert b"test-secret" not in raw
-    assert (db.home() / "window.key").stat().st_mode & 0o77 == 0
-    assert (db.home() / "desk.db").stat().st_mode & 0o77 == 0
+    if os.name != "nt":  # Windows keeps this folder private by itself
+        assert (db.home() / "window.key").stat().st_mode & 0o77 == 0
+    if os.name != "nt":  # Windows keeps this folder private by itself
+        assert (db.home() / "desk.db").stat().st_mode & 0o77 == 0
 
 
 def test_remove_channel(app):
@@ -526,8 +531,8 @@ def test_query_cannot_change_anything(app, tmp_path):
 
 
 def desk(*args, ok=True):
-    r = subprocess.run([sys.executable, "-m", "desk", *args], capture_output=True, text=True, env={
-        **__import__("os").environ, "PYTHONPATH": __file__.rsplit("/", 1)[0]})
+    r = subprocess.run([sys.executable, "-m", "desk", *args], capture_output=True, text=True, encoding="utf-8", env={
+        **os.environ, "PYTHONPATH": str(Path(__file__).parent)})
     assert (r.returncode == 0) == ok, r.stdout + r.stderr
     return r.stdout + r.stderr
 
@@ -581,9 +586,7 @@ def test_stops_when_idle_but_not_while_working(world, monkeypatch):
 
 def test_demo(world, tmp_path):
     """The real command, in its own program, with a stand-in browser that only prints the address it is given."""
-    import os
-    import signal
-    env = {**os.environ, "BROWSER": "echo %s", "TMPDIR": str(tmp_path), "DESK_IDLE": "60"}
+    env = {**os.environ, "BROWSER": "echo %s", "TMPDIR": str(tmp_path), "TEMP": str(tmp_path), "TMP": str(tmp_path), "DESK_IDLE": "60"}
     p = subprocess.Popen([sys.executable, "-m", "desk", "demo", "--tab"], stdout=subprocess.PIPE, text=True, env=env)
     try:
         address = next(line.strip() for line in p.stdout if line.startswith("http"))
@@ -605,7 +608,10 @@ def test_demo(world, tmp_path):
             assert r.status_code == 403 and r.json()["code"] == "demo", path
         assert web.put(base + "/api/files/video?name=a.mp4", data=VIDEO).json()["code"] == "demo"
         assert not world.calls and not db.rows("SELECT id FROM channels")  # neither YouTube nor the real Desk was touched
-        p.send_signal(signal.SIGINT)
+        if os.name == "nt":  # Windows has no Ctrl+C that can be sent to one program
+            assert web.post(base + "/api/quit").ok
+        else:
+            p.send_signal(signal.SIGINT)
         assert p.wait(10) == 0 and not list(tmp_path.glob("desk-demo-*"))
     finally:
         p.kill()
@@ -692,7 +698,7 @@ def test_srt_reading():
 
 
 def test_every_route_is_tested():
-    text = open(__file__).read()
+    text = Path(__file__).read_text(encoding="utf-8")
     import re
     for method, pattern, f in server.ROUTES:
         part = re.split(r"[(\\]", pattern.pattern)[0]
