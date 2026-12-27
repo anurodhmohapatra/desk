@@ -48,6 +48,15 @@ def test_strangers_are_refused(app):
     assert app.server.server_address[0] == "127.0.0.1"
 
 
+def test_a_refused_request_does_not_break_the_next_one(app):
+    url = app.base + "/api/sync"
+    small = app.web.post(url, headers={"X-Desk": None}, data=b"x" * 1000)
+    assert small.status_code == 403 and "Connection" not in small.headers
+    big = app.web.post(app.base + "/api/key", data=b"x" * (1024 * 1024 + 1))
+    assert big.status_code == 413 and big.headers["Connection"] == "close"
+    assert app.get("/api/ping")["desk"]
+
+
 def test_window_code_works_once(app):
     path = app.post("/api/launch")["path"]
     assert requests.get(app.base + path, allow_redirects=False).status_code == 302

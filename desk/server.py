@@ -123,6 +123,8 @@ class Handler(BaseHTTPRequestHandler):
         for k, v in {**SECURE, "Content-Type": kind + ("; charset=utf-8" if kind.startswith(("text", "app")) else ""),
                      "Content-Length": str(len(body)), **{k.replace("_", "-"): v for k, v in headers.items()}}.items():
             self.send_header(k, v)
+        if self.close_connection:  # say so, or the browser may send its next request into a closed line
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
 
@@ -145,8 +147,11 @@ class Handler(BaseHTTPRequestHandler):
     do_GET = do_POST = do_PUT = handle_any
 
     def finish_early(self):
-        if self.unread:  # an unread body would be mistaken for the next request
+        """An unread body would be mistaken for the next request. Read a small one, and hang up on a big one."""
+        if self.unread > 1024 * 1024:
             self.close_connection = True
+        elif self.unread:
+            self.body()
 
     def answer(self):
         url = urlsplit(self.path)
