@@ -56,7 +56,7 @@ desk install
 
 If your terminal says it can't find `desk`, run `uv tool update-shell` and open a new terminal.
 
-`desk install` adds the Desk icon, a sync every morning, and the Claude skill if you have Claude Code. On Linux, use `desk open` in place of the icon.
+`desk install` adds the Desk icon, a sync every morning, and the Claude skill if you have Claude Code.
 
 ### Or let Claude do it
 
@@ -71,6 +71,15 @@ Then run desk open and tell me what to do next. I will do the Google key and the
 
 Claude runs the commands and asks for your OK when it needs one. The Google steps stay yours, because they are about your
 account. They happen on web pages, and Desk walks you through them.
+
+### Open it like any other app
+
+Once Desk is installed, you don't need the terminal to open it:
+
+- **Mac:** press Cmd+Space, type "Desk.app" and press Return. Or open it from the Applications folder inside your home folder.
+  You can drag it to the Dock from there.
+- **Windows:** press the Windows key, type "Desk", and choose the app called Desk. Or find Desk in the list of apps in the Start menu.
+- **Linux:** there is no icon yet, so run `desk open`.
 
 ### Do I need the morning sync?
 
