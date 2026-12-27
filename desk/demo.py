@@ -113,7 +113,7 @@ def prepare(folder):
     fill()
 
 
-def run(tab=False):
+def run(window=False):
     from . import launcher, server
     with tempfile.TemporaryDirectory(prefix="desk-demo-", ignore_cleanup_errors=True) as folder:
         prepare(folder)
@@ -121,7 +121,7 @@ def run(tab=False):
         print("The Desk demo is open. The channels are made up, and nothing goes to YouTube.\n"
               "Press Ctrl+C here to stop it. It also stops by itself after you close it.", flush=True)
         desk.begin(desk.look_after)
-        desk.begin(launcher.show, f"http://127.0.0.1:{desk.port}", tab)
+        desk.begin(launcher.show, f"http://127.0.0.1:{desk.port}", window)
         try:
             desk.serve_forever()
         except KeyboardInterrupt:

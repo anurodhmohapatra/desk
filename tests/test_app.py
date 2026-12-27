@@ -703,6 +703,30 @@ def test_mac_icon(world, tmp_path):
     assert (tmp_path / "apps/Desk.app").exists() and not (tmp_path / "agents/app.desk.sync.plist").exists()
 
 
+def test_desk_opens_in_a_tab_or_a_window(app, monkeypatch):
+    from desk import cli, launcher
+    opened = []
+    monkeypatch.setattr(launcher, "find", lambda: app.base)
+    monkeypatch.setattr(launcher, "app_browser", lambda: ["chrome"])
+    monkeypatch.setattr(launcher.webbrowser, "open", lambda address: opened.append("tab"))
+    monkeypatch.setattr(launcher.subprocess, "Popen", lambda command, **_: opened.append("window"))
+
+    def open_with(*args):
+        cli.do_open(cli.parser().parse_args(["open", *args]))
+        return opened.pop()
+
+    assert app.get("/api/state")["open_in"] == "tab"
+    assert [open_with(), open_with("--tab"), open_with("--window")] == ["tab", "tab", "window"]
+    app.post("/api/open-in", {"where": "window"})
+    assert app.get("/api/state")["open_in"] == "window"
+    assert [open_with(), open_with("--tab"), open_with("--window")] == ["window", "tab", "window"]
+    assert app.web.post(app.base + "/api/open-in", json={"where": "moon"}).status_code == 400
+    app.post("/api/open-in", {"where": "tab"})
+    assert open_with() == "tab"
+    monkeypatch.setattr(launcher, "app_browser", lambda: None)
+    assert open_with("--window") == "tab"
+
+
 def test_srt_reading():
     assert actions.cues(SRT.decode())[1] == (4.0, "World")
     with pytest.raises(DeskError):

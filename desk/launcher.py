@@ -1,4 +1,4 @@
-"""Opening Desk in its own window, and adding the icon and the daily sync to the computer."""
+"""Opening Desk in the browser, and adding the icon and the daily sync to the computer."""
 import json
 import os
 import plistlib
@@ -66,14 +66,17 @@ def app_browser():
     return None
 
 
-def open_desk(tab=False):
-    return show(find() or background(), tab)
+def open_desk(window=None):
+    """Without a choice made here, the one saved in Desk is used. The icon opens Desk this way."""
+    if window is None:
+        window = db.setting("open_in") == "window"
+    return show(find() or background(), window)
 
 
-def show(base, tab=False):
-    """Open a window on the Desk that is running at this address."""
+def show(base, window=False):
+    """Open the Desk that is running at this address, in a browser tab or in a window of its own."""
     path = requests.post(base + "/api/launch", headers={"X-Desk-Key": key(), "X-Desk": "1"}, timeout=5).json()["path"]
-    browser = None if tab else app_browser()
+    browser = app_browser() if window else None
     if browser:
         subprocess.Popen([*browser, f"--app={base}{path}", "--window-size=1320,900"], stdout=subprocess.DEVNULL,
                          stderr=subprocess.DEVNULL)

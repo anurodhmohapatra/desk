@@ -87,8 +87,14 @@ it has not refreshed for 30 days.
 
 ### Good to know
 
-With Chrome or Edge, Desk opens in its own window. Otherwise it opens in a browser tab. It stops by itself 30 minutes after
-you close it, but never during an upload.
+Desk opens in a normal browser tab. It stops by itself 30 minutes after you close it, but never during an upload. Then the
+old address stops working too, so open Desk from its icon and not from a bookmark.
+
+**Want a separate window?** With Chrome or Edge, Desk can open in a window of its own, without tabs or an address bar. On the
+Overview page, press "Add or remove channels", then under "Open Desk in" choose "Separate window". The icon and `desk open`
+follow your choice from the next time. Choose "Browser tab" there to go back. Without Chrome or Edge, you always get a tab.
+
+To pick only for one time, use `desk open --window` or `desk open --tab`.
 
 To update later, run `uv tool upgrade desk`, then `desk install` again (with `--no-daily` if you left the morning sync out).
 

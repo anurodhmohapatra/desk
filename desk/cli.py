@@ -259,12 +259,12 @@ def do_hide(a):
 
 def do_open(a):
     from . import launcher
-    launcher.open_desk(a.tab)
+    launcher.open_desk(a.window)
 
 
 def do_demo(a):
     from . import demo
-    demo.run(a.tab)
+    demo.run(a.window)
 
 
 def do_serve(a):
@@ -335,10 +335,15 @@ def parser():
             c.add_argument("--yes", action="store_true", help="really do it on YouTube")
         return c
 
-    c = add("open", do_open, "open Desk in its own window")
-    c.add_argument("--tab", action="store_true", help="use a normal browser tab")
+    def opening(c):
+        g = c.add_mutually_exclusive_group()
+        g.add_argument("--window", action="store_true", default=None, help="this time, use a separate window (Chrome or Edge)")
+        g.add_argument("--tab", dest="window", action="store_false", help="this time, use a normal browser tab")
+
+    c = add("open", do_open, "open Desk in your browser")
+    opening(c)
     c = add("demo", do_demo, "look around with made-up channels, no Google key needed")
-    c.add_argument("--tab", action="store_true", help="use a normal browser tab")
+    opening(c)
     c = add("serve", do_serve, "run the local server in this terminal")
     c.add_argument("--port", type=int, default=8757)
     c = add("install", do_install, "add the Desk icon, a sync every morning and the Claude skill")

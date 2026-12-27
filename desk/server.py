@@ -282,6 +282,7 @@ def state(h):
     jobs = [stats.job_card(j) for j in db.rows(
         "SELECT * FROM jobs WHERE state IN ('waiting','sending','finishing') ORDER BY id")]
     return {"key": bool(db.setting("has_key")), "channels": chans, "synced": db.setting("synced"),
+            "open_in": db.setting("open_in", "tab"),
             "syncing": sync.running(), "jobs": jobs, "signin": h.server.signin_note,
             "demo": h.server.demo}
 
@@ -361,6 +362,14 @@ def signin(h):
 @route("POST", r"/api/channels/([\w-]+)/remove")
 def remove(h, channel):
     actions.remove_channel(channel)
+
+
+@route("POST", "/api/open-in")
+def open_in(h):
+    where = h.json().get("where")
+    if where not in ("tab", "window"):
+        raise DeskError("Choose a browser tab or a separate window.", "where")
+    db.save_setting("open_in", where)
 
 
 @route("POST", "/api/sync")
