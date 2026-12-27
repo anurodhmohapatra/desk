@@ -1,5 +1,6 @@
 """Every endpoint, used through the real server against the stand-in YouTube."""
 import hashlib
+import http.client
 import json
 import os
 import signal
@@ -52,8 +53,11 @@ def test_a_refused_request_does_not_break_the_next_one(app):
     url = app.base + "/api/sync"
     small = app.web.post(url, headers={"X-Desk": None}, data=b"x" * 1000)
     assert small.status_code == 403 and "Connection" not in small.headers
-    big = app.web.post(app.base + "/api/key", data=b"x" * (1024 * 1024 + 1))
-    assert big.status_code == 413 and big.headers["Connection"] == "close"
+    line = http.client.HTTPConnection("127.0.0.1", app.server.port, timeout=10)
+    line.request("POST", "/api/key", headers={"X-Desk": "1", "X-Desk-Key": app.server.key, "Content-Length": str(1024 * 1024 + 1)})
+    big = line.getresponse()  # only announced: Windows can lose an answer that comes while the body is still being sent
+    assert big.status == 413 and big.headers["Connection"] == "close"
+    line.close()
     assert app.get("/api/ping")["desk"]
 
 
