@@ -223,6 +223,9 @@ class Fake(BaseHTTPRequestHandler):
                 v = w.videos.get(i)
                 if v:
                     v["looks"] += "processingDetails" in q["part"]
+                    if v.get("stale"):  # the real YouTube shows the old details for up to half a minute after a change
+                        v["stale"] -= 1
+                        v = {**v, **v["old"]}
                     x = {k: v[k] for k in q["part"].split(",") if k in v}
                     x["processingDetails"] = {"processingStatus": "succeeded" if v["looks"] > 1 else "processing"}
                     x["status"] = {k: s for k, s in v["status"].items() if k != "containsSyntheticMedia"}
@@ -231,17 +234,25 @@ class Fake(BaseHTTPRequestHandler):
         if path == "videos" and verb == "PUT":
             me = self.who("youtube.force-ssl")
             v = self.mine(body["id"], me)
+            old = {k: v[k] for k in ("snippet", "status")}
             if "snippet" in q["part"]:
                 s = body["snippet"]
+                if s.get("defaultAudioLanguage") in ("", "und"):
+                    raise Refuse(400, "invalidVideoMetadata", "The request metadata is invalid.")
                 if not s.get("title") or not s.get("categoryId"):
                     raise Refuse(400, "invalidTitle" if not s.get("title") else "invalidCategoryId")
                 keep = {k: v["snippet"][k] for k in ("publishedAt", "thumbnails")}
                 # what the caller leaves out is wiped, as on the real YouTube
                 v["snippet"] = {**keep, "title": s["title"], "description": s.get("description", ""), "categoryId": s["categoryId"],
-                                "defaultAudioLanguage": s.get("defaultAudioLanguage", "en-US"), **({"tags": s["tags"]} if s.get("tags") else {})}
+                                "defaultAudioLanguage": s.get("defaultAudioLanguage", "en-US"), **({"tags": s["tags"]} if s.get("tags") else {}),
+                                **{k: x for k, x in (("defaultLanguage", s.get("defaultLanguage") or v["snippet"].get("defaultLanguage")),) if x}}
             if "status" in q["part"]:
                 self.set_status(v, body["status"])
-            return self.send(200, {"id": v["id"]})
+            v.update(old=old, stale=5)
+            out = {k: dict(v[k]) for k in q["part"].split(",")}
+            if "status" in out and "publishAt" in old["status"]:  # the real answer still has a time that was taken away
+                out["status"].setdefault("publishAt", old["status"]["publishAt"])
+            return self.send(200, {"id": v["id"], **out})
         if path == "commentThreads":
             me = self.who("youtube.force-ssl")
             assert q["allThreadsRelatedToChannelId"] == me

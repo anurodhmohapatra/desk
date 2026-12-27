@@ -7,6 +7,7 @@ import re
 import secrets
 import threading
 import time
+from collections import Counter
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -116,12 +117,16 @@ def edit(video, title=None, description=None, tags=None, privacy=None):
         s = {k: now["snippet"][k] for k in ("title", "description", "tags", "categoryId", "defaultLanguage",
                                             "defaultAudioLanguage") if k in now["snippet"]}
         s.update({k: x for k, x in (("title", title), ("description", description), ("tags", tags)) if x is not None})
+        if not s.get("defaultAudioLanguage"):
+            spoken = _spoken(v, s.get("defaultLanguage"))
+            if spoken:
+                s["defaultAudioLanguage"] = spoken
         body["snippet"], parts = s, ["snippet"]
     if privacy is not None and privacy != now["status"]["privacyStatus"]:
         body["status"] = _status(now, privacyStatus=privacy)
         parts.append("status")
     if parts:
-        google.write(v["channel"], "PUT", "data", "videos", body, part=",".join(parts))
+        sync.remember(body, google.write(v["channel"], "PUT", "data", "videos", body, part=",".join(parts)))
         sync.refresh_video(v["channel"], v["id"])
     return db.one("SELECT * FROM videos WHERE id=?", v["id"])
 
@@ -135,16 +140,26 @@ def set_time(video, at):
     if now["status"]["privacyStatus"] != "private":
         raise DeskError("This video is already out, so it cannot be scheduled.", "time")
     body = {"id": v["id"], "status": _status(now, privacyStatus="private", **({"publishAt": at} if at else {}))}
-    google.write(v["channel"], "PUT", "data", "videos", body, part="status")
+    sync.remember(body, google.write(v["channel"], "PUT", "data", "videos", body, part="status"))
     sync.refresh_video(v["channel"], v["id"])
     return db.one("SELECT * FROM videos WHERE id=?", v["id"])
+
+
+def _spoken(v, written):
+    """The spoken language of a video that has none set. YouTube calls it English if an edit leaves it out, and refuses
+    an empty one. The channel's usual language is the best guess, then the language of the video's title."""
+    ids = [r["id"] for r in db.rows("SELECT id FROM videos WHERE channel=? AND id<>? ORDER BY published DESC LIMIT 50",
+                                    v["channel"], v["id"])]
+    items = google.get(v["channel"], "data", "videos", part="snippet", id=",".join(ids)).get("items", []) if ids else []
+    usual = Counter(filter(None, (i["snippet"].get("defaultAudioLanguage") for i in items))).most_common(1)
+    return usual[0][0] if usual else written
 
 
 def _live(v):
     items = google.get(v["channel"], "data", "videos", part="snippet,status", id=v["id"]).get("items")
     if not items:
         raise DeskError("YouTube no longer has this video.", "videoNotFound", 404)
-    return items[0]
+    return sync.newest(items)[0]
 
 
 def _status(now, **change):

@@ -80,7 +80,35 @@ def fetch_videos(channel, ids):
     for i in range(0, len(ids), 50):
         found += google.get(channel, "data", "videos", part=PARTS, id=",".join(ids[i:i + 50]), maxWidth=1000,
                             maxHeight=1000).get("items", [])
-    return found
+    return newest(found)
+
+
+EDITED = ("title", "description", "tags", "categoryId", "defaultLanguage", "defaultAudioLanguage")
+
+
+def remember(sent, saved):
+    """Keep YouTube's answer to a change. For up to half a minute after it, YouTube still hands out the old details, and
+    without this Desk would show them, and send them back with the next edit. The answer still has a publishing time that
+    was just taken away, so for what can be taken away, what Desk sent counts."""
+    kept = {k: x for k, x in db.setting("saved", {}).items() if x["at"] > ago(2 / 1440)}
+    for part in ("snippet", "status"):
+        if part in saved:
+            value = {k: x for k, x in saved[part].items() if k not in ("publishAt", "tags")}
+            value.update({k: sent[part][k] for k in ("publishAt", "tags") if k in sent[part]})
+            kept[f"{sent['id']} {part}"] = {"at": db.now(), "value": value}
+    db.save_setting("saved", kept)
+
+
+def newest(items):
+    """Videos from YouTube, with the changes Desk made in the last two minutes."""
+    kept = {k: x["value"] for k, x in db.setting("saved", {}).items() if x["at"] > ago(2 / 1440)}
+    for v in items:
+        s, st = kept.get(v["id"] + " snippet"), kept.get(v["id"] + " status")
+        if s and "snippet" in v:
+            v["snippet"] = {**{k: x for k, x in v["snippet"].items() if k not in EDITED}, **{k: s[k] for k in EDITED if k in s}}
+        if st and "status" in v:
+            v["status"] = st
+    return items
 
 
 def refresh_video(channel, video):

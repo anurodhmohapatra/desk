@@ -275,6 +275,31 @@ def test_edit_keeps_everything_else(app):
     assert v["snippet"]["description"] == "" and "tags" not in v["snippet"] and v["snippet"]["title"] == "Better title"
 
 
+def test_edit_never_calls_a_hindi_video_english(app):
+    s = app.world.videos["short000004"]["snippet"]
+    del s["defaultAudioLanguage"]
+    app.post("/api/videos/short000004", {"title": "Better title"})
+    assert app.world.videos["short000004"]["snippet"]["defaultAudioLanguage"] == "hi"  # as the channel's other videos
+    for v in app.world.videos.values():
+        v["snippet"].pop("defaultAudioLanguage", None)
+    app.world.videos["short000005"]["snippet"]["defaultLanguage"] = "ta"
+    app.post("/api/videos/short000005", {"title": "Better title"})
+    assert app.world.videos["short000005"]["snippet"]["defaultAudioLanguage"] == "ta"  # as its own title
+
+
+def test_two_quick_edits_both_stay(app):
+    assert app.post("/api/videos/short000004", {"title": "First"})["full_title"] == "First"
+    app.post("/api/videos/short000004", {"description": "Second"})
+    s = app.world.videos["short000004"]["snippet"]
+    assert (s["title"], s["description"]) == ("First", "Second")
+    app.post("/api/videos/short000004", {"tags": ["new"]})
+    assert app.post("/api/videos/short000004", {"title": "Third"})["full_title"] == "Third"
+    assert app.world.videos["short000004"]["snippet"]["tags"] == ["new"]
+    app.world.videos["short000004"]["stale"] = 5
+    sync.sync()
+    assert app.get("/api/videos/short000004")["full_title"] == "Third"  # a sync does not bring the old one back
+
+
 def test_editing_a_waiting_video_keeps_its_time(app):
     at = app.world.videos["waiting0001"]["status"]["publishAt"]
     app.post("/api/videos/waiting0001", {"title": "New name", "privacy": "private"})
@@ -296,6 +321,7 @@ def test_change_time(app):
     assert s["publishAt"] == at.replace(".000", "") and s["embeddable"] and s["selfDeclaredMadeForKids"] is False
     app.post("/api/videos/waiting0001/time", {"at": None})
     assert "publishAt" not in app.world.videos["waiting0001"]["status"]
+    assert "waiting0001" not in [v["id"] for v in app.get("/api/schedule")["videos"]]
     app.post("/api/videos/private0001/time", {"at": at})
     assert app.world.videos["private0001"]["status"]["publishAt"]
     for body in ({"at": later(minutes=-5)}, {"at": "soon"}, {"at": 5}, {}):
