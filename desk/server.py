@@ -16,16 +16,16 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import DeskError, __version__, actions, db, google, stats, sync
+from . import DeskError, __version__, actions, db, google, instagram, stats, sync
 
 IDLE = float(os.environ.get("DESK_IDLE", 30 * 60))  # stop after this many quiet seconds
 HOUR = 3600
-PAGES = re.compile(r"/(schedule|videos(/[\w-]{11})?|upload|comments|setup(/channels)?)?")
+PAGES = re.compile(r"/(schedule|videos(/(?:[\w-]{11}|\d{12,25}))?|upload|comments|setup(/channels|/instagram)?)?")
 KINDS = {"video": 256 * 1024 ** 3, "thumbnail": 50 * 1024 ** 2, "subtitle": 20 * 1024 ** 2}  # YouTube's own limits
 SECURE = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; "
                                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
-                               "font-src https://fonts.gstatic.com; img-src 'self' data: https://*.ytimg.com; "
+                               "font-src https://fonts.gstatic.com; img-src 'self' data: https://*.ytimg.com https://*.cdninstagram.com https://*.fbcdn.net; "
                                "base-uri 'none'; frame-ancestors 'none'",
     "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer", "Cache-Control": "no-store",
 }
@@ -80,13 +80,15 @@ class Desk(ThreadingHTTPServer):
         """Carry on unfinished uploads, keep the numbers fresh, and stop when nobody needs Desk."""
         fresh = time.monotonic()
         while True:
+            actions.release()
             for j in db.rows("SELECT id FROM jobs WHERE state IN ('waiting','sending','finishing')"):
                 if j["id"] not in self.working:
                     self.begin(self.upload, j["id"])
             if not self.demo and time.monotonic() - fresh > HOUR:
                 fresh = time.monotonic()
                 self.begin(sync.sync, not due())
-            if time.monotonic() - self.last > IDLE and not self.busy():
+            planned = db.one("SELECT 1 AS x FROM jobs WHERE state='planned'")  # only a running Desk can post these
+            if time.monotonic() - self.last > IDLE and not planned and not self.busy():
                 self.shutdown()
                 return
             time.sleep(min(15, IDLE / 2))
@@ -289,7 +291,7 @@ def state(h):
 
 @route("GET", "/api/overview")
 def overview(h):
-    return stats.overview()
+    return stats.overview(h.query.get("channel", ""))
 
 
 @route("GET", "/api/schedule")
@@ -302,7 +304,7 @@ def videos(h):
     return stats.video_list()
 
 
-@route("GET", r"/api/videos/([\w-]{11})")
+@route("GET", r"/api/videos/([\w-]{11}|\d{12,25})")
 def video(h, vid):
     return stats.video(vid)
 
@@ -314,7 +316,8 @@ def comments(h):
 
 @route("GET", "/api/jobs")
 def jobs(h):
-    return {"rows": [stats.job_card(j) for j in db.rows("SELECT * FROM jobs ORDER BY id DESC LIMIT 20")]}
+    return {"rows": [stats.job_card(j) for j in db.rows("SELECT * FROM jobs ORDER BY "
+        "state IN ('waiting','sending','finishing') DESC, state='planned' DESC, id DESC LIMIT 20")]}
 
 
 @route("GET", "/api/languages")
@@ -322,9 +325,9 @@ def languages(h):
     """YouTube's own list, kept for 30 days. It lacks Hindi in English letters, which YouTube does accept."""
     kept = db.setting("languages")
     if not kept or kept["at"] < sync.ago(30):
-        first = db.one("SELECT id FROM channels WHERE status='ok' ORDER BY added")
+        first = db.one("SELECT id FROM channels WHERE site='youtube' AND status='ok' ORDER BY added")
         if not first:
-            raise DeskError("Add a channel first.", "nochannel")
+            raise DeskError("Add a YouTube channel first.", "nochannel")
         got = google.get(first["id"], "data", "i18nLanguages", part="snippet", hl="en")["items"]
         rows = [{"code": i["snippet"]["hl"], "name": i["snippet"]["name"]} for i in got]
         rows.append({"code": "hi-Latn", "name": "Hindi in English letters"})
@@ -357,6 +360,14 @@ def signin(h):
     h.server.signins[pending["state"]] = pending
     h.server.signin_note = None
     return {"url": url}
+
+
+@route("POST", "/api/instagram")
+def add_instagram(h):
+    found = instagram.connect(h.json().get("token") or "")
+    for account in found:
+        h.server.begin(first_sync, account)
+    return {"added": len(found)}
 
 
 @route("POST", r"/api/channels/([\w-]+)/remove")
@@ -433,14 +444,15 @@ def from_screen(d):
 @route("POST", "/api/uploads/check")
 def check_upload(h):
     p = actions.plan(from_screen(h.json()))
-    return {"channel": p["channel_title"], "size": p["size"], "title": p["details"]["title"], "when": p["details"]["when"],
+    return {"channel": p["channel_title"], "site": p["site"], "caption": p["details"]["description"], "size": p["size"], "title": p["details"]["title"], "when": p["details"]["when"],
             "at": p["details"]["at"], "before": p["before"]}
 
 
 @route("POST", "/api/uploads")
 def start_upload(h):
     jid = actions.start(from_screen(h.json()))
-    h.server.begin(h.server.upload, jid)
+    if actions.job(jid)["state"] != "planned":
+        h.server.begin(h.server.upload, jid)
     return {"job": jid}
 
 
@@ -449,7 +461,12 @@ def stop_job(h, jid):
     actions.cancel(int(jid))
 
 
-@route("POST", r"/api/videos/([\w-]{11})")
+@route("POST", r"/api/jobs/(\d+)/time")
+def move_job(h, jid):
+    actions.plan_time(int(jid), h.json().get("at"))
+
+
+@route("POST", r"/api/videos/([\w-]{11}|\d{12,25})")
 def edit_video(h, vid):
     d = h.json()
     if not all(isinstance(d.get(k) or "", str) for k in ("title", "description", "privacy")):

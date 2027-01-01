@@ -1,4 +1,4 @@
-"""Everything that changes something on YouTube. The screens and the commands both come through here."""
+"""Everything that changes something on YouTube or Instagram. The screens and the commands both come through here."""
 import hashlib
 import json
 import mimetypes
@@ -13,14 +13,15 @@ from pathlib import Path
 
 import requests
 
-from . import DeskError, db, google, sync
+from . import DeskError, db, google, instagram, sync
 
 for _ending, _kind in ((".mkv", "video/x-matroska"), (".webm", "video/webm"), (".m4v", "video/x-m4v"), (".flv", "video/x-flv"),
                        (".avi", "video/x-msvideo"), (".wmv", "video/x-ms-wmv"), (".3gp", "video/3gpp")):
     mimetypes.add_type(_kind, _ending)  # not every computer knows these
 
 CHUNK = int(os.environ.get("DESK_CHUNK", 8 * 1024 * 1024))
-ACTIVE = ("waiting", "sending", "finishing")
+ACTIVE = ("planned", "waiting", "sending", "finishing")
+LATE = timedelta(hours=1)  # a planned Reel is still posted when Desk wakes up this much too late
 ME = f"{os.getpid()}-{secrets.token_hex(4)}"
 WAIT = float(os.environ.get("DESK_WAIT", 15))  # seconds between looks at YouTube's processing
 
@@ -30,7 +31,10 @@ def channel_of(ref):
     want = ref.lstrip("@").lower()
     found = [c for c in db.rows("SELECT * FROM channels") if
              want in (c["id"].lower(), (c["handle"] or "").lstrip("@").lower(), c["title"].lower())]
-    if len(found) != 1:
+    if len(found) > 1:
+        raise DeskError(f"Several channels are called {ref}. Use the full name: {', '.join(c['title'] for c in found)}",
+                        "channel")
+    if not found:
         names = ", ".join(c["handle"] or c["title"] for c in db.rows("SELECT * FROM channels")) or "none yet"
         raise DeskError(f"No channel called {ref}. Connected: {names}", "channel", 404)
     return found[0]
@@ -39,10 +43,29 @@ def channel_of(ref):
 def video_of(ref):
     m = re.search(r"(?:v=|youtu\.be/|/shorts/|/live/|/embed/|/video/|^)([\w-]{11})(?:$|[?&#/])", ref)
     row = db.one("SELECT * FROM videos WHERE id=?", m[1]) if m else None
+    post = re.search(r"instagram\.com/(?:[\w.]+/)?(?:reels?|p)/([\w-]+)", ref)
+    if not row and (post or re.fullmatch(r"\d{12,25}", ref)):
+        row = db.one("SELECT * FROM videos WHERE id=? OR link LIKE ? ESCAPE '!'", ref,
+                     f"%/{post[1].replace('_', '!_')}/%" if post else "")
     if not row:
         raise DeskError("Desk does not know this video. It must be on one of your channels. Try a sync first.",
                         "video", 404)
     return row
+
+
+def is_instagram(channel):
+    row = db.one("SELECT site FROM channels WHERE id=?", channel)
+    return bool(row) and row["site"] == "instagram"
+
+
+def can_write(channel):
+    return bool(instagram.vault.load(channel)) if is_instagram(channel) else google.can_write(channel)
+
+
+def only_youtube(v):
+    if is_instagram(v["channel"]):
+        raise DeskError("Instagram does not let other apps change this. Do it in the Instagram app.", "instagram")
+    return v
 
 
 def moment(text):
@@ -105,7 +128,7 @@ def cues(srt):
 # ---- editing
 
 def edit(video, title=None, description=None, tags=None, privacy=None):
-    v = video_of(video)
+    v = only_youtube(video_of(video))
     check_text(title, description, tags)
     if privacy not in (None, "public", "unlisted", "private"):
         raise DeskError("Who can see it must be public, unlisted or private.", "privacy")
@@ -133,7 +156,7 @@ def edit(video, title=None, description=None, tags=None, privacy=None):
 
 def set_time(video, at):
     """Move a waiting video to another time, or keep it private when `at` is None."""
-    v = video_of(video)
+    v = only_youtube(video_of(video))
     google.need_write(v["channel"])
     at = moment(at) if at else None
     now = _live(v)
@@ -168,7 +191,7 @@ def _status(now, **change):
 
 
 def set_thumbnail(video, data, kind):
-    v = video_of(video)
+    v = only_youtube(video_of(video))
     _picture(kind)
     google.write(v["channel"], "POST", "upload", "thumbnails/set", data=data, headers={"Content-Type": kind},
                  videoId=v["id"], uploadType="media")
@@ -181,7 +204,7 @@ def _picture(kind):
 
 
 def set_subtitles(video, data, language):
-    v = video_of(video)
+    v = only_youtube(video_of(video))
     _subtitles(v["channel"], v["id"], read_srt(data), language)
     db.save_setting("language", language)
     fetch_subtitles(v["id"], force=True)
@@ -205,6 +228,8 @@ def _subtitles(channel, video, text, language):
 def fetch_subtitles(video, force=False):
     """The words of a video, kept for the "what was being said" table. Asked for only when a video is opened."""
     v = video_of(video)
+    if is_instagram(v["channel"]):
+        return
     last = db.one("SELECT at FROM subtitle_checks WHERE video=?", v["id"])
     have = db.one("SELECT id FROM subtitles WHERE video=?", v["id"])
     if last and not force and last["at"] > sync.ago(25 if have else 1):
@@ -240,15 +265,21 @@ def reply(cid, text):
     c = comment_of(cid)
     if not text.strip():
         raise DeskError("Write a reply first.", "reply")
-    google.write(c["channel"], "POST", "data", "comments",
-                 {"snippet": {"parentId": cid, "textOriginal": text.strip()}}, part="snippet")
+    if is_instagram(c["channel"]):
+        instagram.reply(c["channel"], cid, text.strip())
+    else:
+        google.write(c["channel"], "POST", "data", "comments",
+                     {"snippet": {"parentId": cid, "textOriginal": text.strip()}}, part="snippet")
     db.run("UPDATE comments SET reply=? WHERE id=?", text.strip(), cid)
 
 
 def hide(cid, hidden=True):
     c = comment_of(cid)
-    google.write(c["channel"], "POST", "data", "comments/setModerationStatus", id=cid,
-                 moderationStatus="rejected" if hidden else "published")
+    if is_instagram(c["channel"]):
+        instagram.hide(c["channel"], cid, hidden)
+    else:
+        google.write(c["channel"], "POST", "data", "comments/setModerationStatus", id=cid,
+                     moderationStatus="rejected" if hidden else "published")
     db.run("UPDATE comments SET hidden=? WHERE id=?", int(hidden), cid)
 
 
@@ -272,7 +303,11 @@ def plan(details):
     """Check an upload completely before anything is sent. Returns what the user should look at once more."""
     d = {"tags": [], "description": "", "subtitles": [], "thumbnail": None, "ai": False, "at": None, **details}
     channel = channel_of(d.get("channel") or "")
-    google.need_write(channel["id"])
+    reel = channel["site"] == "instagram"
+    if not reel:
+        google.need_write(channel["id"])
+    elif channel["status"] == "signin" or not can_write(channel["id"]):
+        raise DeskError("The token of this Instagram account has ended. Give Desk a new one first.", "signin", 401)
     path = Path(d.get("video") or "")
     if not d.get("video") or not path.is_file():
         raise DeskError("Choose the video file.", "video")
@@ -281,14 +316,17 @@ def plan(details):
     kind = mimetypes.guess_type(path.name)[0] or ""
     if not kind.startswith("video/"):
         raise DeskError("That does not look like a video file.", "video")
-    check_text(d.get("title") or "", d["description"], d["tags"])
+    if reel:
+        _check_reel(d, path, kind)
+    else:
+        check_text(d.get("title") or "", d["description"], d["tags"])
     if d.get("when") not in ("private", "now", "time"):
         raise DeskError("Choose when it goes out.", "when")
     if d["when"] == "time":
         d["at"] = moment(d["at"])
     else:
         d["at"] = None
-    if not isinstance(d.get("kids"), bool):
+    if not reel and not isinstance(d.get("kids"), bool):
         raise DeskError("Answer whether it is made for kids. YouTube needs this.", "kids")
     if d["thumbnail"]:
         if not Path(d["thumbnail"]).is_file():
@@ -307,15 +345,35 @@ def plan(details):
     code = fingerprint(path)
     before = db.one("SELECT * FROM jobs WHERE channel=? AND hash=? AND state NOT IN ('failed','cancelled') "
                     "ORDER BY id DESC", channel["id"], code)
-    keep = {k: d[k] for k in ("title", "description", "tags", "when", "at", "kids", "ai", "thumbnail", "subtitles")}
+    keep = {k: d[k] for k in ("title", "description", "tags", "when", "at", "ai", "thumbnail", "subtitles")}
+    keep["kids"] = d.get("kids")
     keep["again"] = bool(d.get("again"))
-    return {"channel": channel["id"], "channel_title": channel["title"], "file": path.name, "size": path.stat().st_size,
+    return {"channel": channel["id"], "site": channel["site"], "channel_title": channel["title"], "file": path.name, "size": path.stat().st_size,
             "hash": code, "path": str(path.resolve()), "details": keep,
             "before": {"at": before["created"], "video": before["video"], "state": before["state"]} if before else None}
 
 
+def _check_reel(d, path, kind):
+    """Instagram's own rules for a Reel. Its caption is the description, or the title when there is no description."""
+    caption = (d["description"] or d.get("title") or "").strip()
+    if kind not in ("video/mp4", "video/quicktime", "video/x-m4v"):
+        raise DeskError("Instagram takes only MP4 and MOV videos.", "video")
+    if path.stat().st_size > 300 * 1024 ** 2:
+        raise DeskError("That video is too big. Instagram allows 300 MB for a Reel.", "video")
+    if len(caption) > 2200:
+        raise DeskError(f"The caption has {len(caption)} characters. Instagram allows 2,200.", "description")
+    if len(re.findall(r"#\w", caption)) > 30:
+        raise DeskError("Instagram allows 30 hashtags in a caption.", "description")
+    if d.get("when") == "private":
+        raise DeskError("Instagram has no private Reels for other apps. Post it now, or choose a time.", "when")
+    if d["thumbnail"] or d["subtitles"] or d["tags"]:
+        raise DeskError("Thumbnails, subtitle files and tags are only for YouTube. Leave them out for a Reel.", "instagram")
+    d["description"], d["title"] = caption, instagram.name_of(caption) if caption else path.stem[:100]
+
+
 def start(details):
     p = plan(details)
+    state = "planned" if p["site"] == "instagram" and p["details"]["when"] == "time" else "waiting"
     with db.connect() as con:
         con.execute("BEGIN IMMEDIATE")
         same = con.execute("SELECT 1 FROM jobs WHERE channel=? AND hash=? AND state NOT IN ('failed','cancelled')",
@@ -323,7 +381,7 @@ def start(details):
         if same and not p["details"]["again"]:
             raise DeskError("This exact file was already uploaded to this channel. Nothing was sent.", "duplicate", 409)
         return con.execute("INSERT INTO jobs(channel, created, state, size, hash, path, details) VALUES(?,?,?,?,?,?,?)",
-                           (p["channel"], db.now(), "waiting", p["size"], p["hash"], p["path"],
+                           (p["channel"], db.now(), state, p["size"], p["hash"], p["path"],
                             json.dumps(p["details"], ensure_ascii=False))).lastrowid
 
 
@@ -357,12 +415,13 @@ def work(jid):
             _set(jid, beat=db.now())
     threading.Thread(target=beat, daemon=True).start()
     try:
+        reel = is_instagram(job(jid)["channel"])
         if job(jid)["state"] in ("waiting", "sending"):
-            _send_video(jid)
+            (_send_reel if reel else _send_video)(jid)
         if job(jid)["state"] == "finishing":
-            _finish(jid)
+            (_finish_reel if reel else _finish)(jid)
     except DeskError as e:
-        if job(jid)["state"] == "finishing":  # the video itself is safely on YouTube
+        if job(jid)["state"] == "finishing":  # the video itself is safely online
             _set(jid, state="done", note=str(e))
         elif e.code == "offline":
             _set(jid, note=str(e))  # stays active and is tried again
@@ -503,6 +562,153 @@ def _finish(jid):
     clean(j)
 
 
+# ---- posting a Reel. Instagram keeps an upload hidden until it is published, and publishing is the one step that must
+# never happen twice.
+
+def release():
+    """Start the planned Reels whose time has come. Instagram cannot hold a Reel for later, so Desk does."""
+    for j in db.rows("SELECT * FROM jobs WHERE state='planned'"):
+        late = datetime.now(timezone.utc) - db.when(json.loads(j["details"])["at"])
+        if late > LATE:
+            done = db.run("UPDATE jobs SET state='failed', note=? WHERE id=? AND state='planned'",
+                          "Desk was not running at that time, so nothing was posted. Upload it again.", j["id"])
+            if done.rowcount:
+                clean(j)
+        elif late >= timedelta(0):
+            db.run("UPDATE jobs SET state='waiting' WHERE id=? AND state='planned'", j["id"])
+
+
+def plan_time(jid, at):
+    """Move a planned Reel to another time."""
+    j, at = job(jid), moment(at)
+    details = json.dumps({**json.loads(j["details"]), "at": at}, ensure_ascii=False)
+    if not db.run("UPDATE jobs SET details=? WHERE id=? AND state='planned'", details, jid).rowcount:
+        raise DeskError("This Reel is already on its way, so its time cannot be changed.", "job", 409)
+
+
+class _Stopped(Exception):
+    pass
+
+
+class _Rest:
+    """The part of a file that Instagram does not have yet. Counts what was sent, and stops when the user says so."""
+
+    def __init__(self, jid, file, sent, size):
+        self.jid, self.file, self.sent, self.left, self.noted = jid, file, sent, size - sent, sent
+        file.seek(sent)
+
+    def __len__(self):
+        return self.left
+
+    def read(self, n=-1):
+        if self.sent - self.noted >= min(CHUNK, 512 * 1024):  # not at every small piece, which would be slow
+            if job(self.jid)["state"] == "cancelled":
+                raise _Stopped
+            _set(self.jid, sent=self.sent)
+            self.noted = self.sent
+        data = self.file.read(CHUNK if n is None or n < 0 else min(n, CHUNK))
+        self.sent += len(data)
+        self.left -= len(data)
+        return data
+
+    def __iter__(self):
+        while data := self.read():
+            yield data
+
+
+def _send_reel(jid):
+    j = job(jid)
+    d, account, path = json.loads(j["details"]), j["channel"], Path(j["path"])
+    if d.get("publishing"):  # Desk stopped in the middle of publishing
+        return _published(jid, d)
+    if not path.is_file() or path.stat().st_size != j["size"] or fingerprint(path) != j["hash"]:
+        raise DeskError("The video file was moved or changed, so nothing was posted. Upload it again.", "video")
+    place, misses, end, before = json.loads(j["session"]) if j["session"] else None, 0, None, None
+    while True:
+        try:
+            if not place:
+                place = instagram.new_reel(account, d["description"], d["ai"])
+                _set(jid, session=json.dumps(place), sent=0)
+            state, got, why = instagram.reel_state(account, place["id"])
+            if state == "EXPIRED":  # Instagram keeps an unfinished upload for 24 hours
+                place = None
+                continue
+            if state == "ERROR":
+                raise DeskError(f"Instagram could not use this video. {why}".strip(), "processing")
+            if state == "FINISHED":
+                break
+            if got < j["size"]:
+                if job(jid)["state"] == "cancelled":
+                    return
+                if before == (place["id"], got):  # sent, but Instagram does not count it yet
+                    before = None
+                    raise DeskError("Instagram has not taken the video yet.", "offline")
+                before = place["id"], got
+                _set(jid, state="sending", sent=got, note=None)
+                with open(path, "rb") as f:
+                    instagram.send_reel(account, place["url"], _Rest(jid, f, got, j["size"]), got, j["size"])
+                _set(jid, sent=j["size"])
+                continue
+            _set(jid, sent=j["size"])
+            end = end or time.time() + 1800
+            if time.time() > end:
+                raise DeskError("Instagram is taking too long to prepare this video, so it was not posted.", "processing")
+            time.sleep(WAIT)
+        except _Stopped:
+            return
+        except (requests.RequestException, DeskError) as e:
+            if isinstance(e, DeskError) and e.code not in ("unsure", "offline"):
+                raise
+            misses += 1  # nothing is visible on Instagram yet, so every step up to here is safe to repeat
+            if misses > 5:
+                raise DeskError("The connection to Instagram broke. Desk will carry on when it is back.", "offline") from None
+            time.sleep(min(2 ** misses, 30) * WAIT / 15)
+    if d["when"] == "time" and datetime.now(timezone.utc) - db.when(d["at"]) > LATE:
+        raise DeskError("Sending this took until more than an hour after its time, so nothing was posted. Upload it again.", "time")
+    d["publishing"] = True
+    if not db.run("UPDATE jobs SET details=?, sent=size, state='sending' WHERE id=? AND state IN ('waiting','sending')",
+                  json.dumps(d, ensure_ascii=False), jid).rowcount:
+        return  # stopped just in time
+    try:
+        media = instagram.publish_reel(account, place["id"])
+    except DeskError as e:
+        if e.code != "unsure":
+            raise
+        return _published(jid, d)
+    _set(jid, state="finishing", video=media, note=None)
+
+
+def _published(jid, d):
+    """The answer to publishing was lost. Ask Instagram what happened, and never publish again."""
+    j = job(jid)
+    place = json.loads(j["session"])
+    for _ in range(10):
+        try:
+            state = instagram.reel_state(j["channel"], place["id"])[0]
+        except DeskError as e:
+            if e.code == "offline":
+                raise  # asked again later
+            break  # whatever the problem is, the Reel may be posted already
+        if state == "PUBLISHED":
+            return _set(jid, state="finishing", note=None)
+        time.sleep(WAIT)
+    raise DeskError("Instagram did not say whether this Reel was posted. Look at your profile before you post it again.",
+                    "unsure")
+
+
+def _finish_reel(jid):
+    j = job(jid)
+    try:
+        if j["video"]:
+            instagram.refresh_post(j["channel"], j["video"])
+        else:
+            instagram.posts(j["channel"])
+    except DeskError:
+        pass  # the next sync brings it in
+    _set(jid, state="done", note=None)
+    clean(j)
+
+
 def _wait_processed(channel, vid, limit=1800):
     end = time.time() + limit
     while time.time() < end:
@@ -527,15 +733,15 @@ def clean(j):
 def tidy():
     """Delete files that were handed over but never uploaded, once they are two days old."""
     active = " ".join(j["path"] + j["details"] for j in db.rows(
-        "SELECT path, details FROM jobs WHERE state IN ('waiting','sending','finishing')"))
+        "SELECT path, details FROM jobs WHERE state IN ('planned','waiting','sending','finishing')"))
     for f in uploads_folder().iterdir():
         if f.name not in active and time.time() - f.stat().st_mtime > 2 * 86400:
             f.unlink(missing_ok=True)
 
 
 def cancel(jid):
-    done = db.run("UPDATE jobs SET state='cancelled', note=NULL WHERE id=? AND state IN ('waiting','sending') AND "
-                  "sent<size", jid)
+    done = db.run("UPDATE jobs SET state='cancelled', note=NULL WHERE id=? AND state IN ('planned','waiting','sending') "
+                  "AND sent<size", jid)
     if not done.rowcount:
         raise DeskError("This upload can no longer be stopped.", "job", 409)
     clean(job(jid))
@@ -546,5 +752,8 @@ def remove_channel(channel):
     for j in db.rows("SELECT * FROM jobs WHERE channel=?", c["id"]):
         if j["state"] in ACTIVE:
             raise DeskError("A video is still uploading to this channel. Wait for it, or stop it first.", "job", 409)
-    google.forget(c["id"])
+    if c["site"] == "instagram":
+        instagram.vault.forget(c["id"])
+    else:
+        google.forget(c["id"])
     db.run("DELETE FROM channels WHERE id=?", c["id"])

@@ -143,6 +143,16 @@ def test_remove_channel(app):
     app.post("/api/channels/UCnobody/remove", status=404)
 
 
+def test_every_channel_has_its_own_colour(app):
+    """An older Desk had six colours, so a seventh channel shared one."""
+    with db.connect() as con:
+        for i in range(2, 7):
+            db.put(con, "channels", {"id": f"UC{i}", "title": f"Channel {i}", "colour": i % 6, "status": "ok", "added": f"2099-01-0{i}T00:00:00Z"})
+        assert db.colour(con, "new") == 6 and db.colour(con, "UC6") == 0
+    db._ready.clear()  # as if Desk starts again
+    assert [r["colour"] for r in db.rows("SELECT colour FROM channels ORDER BY added, id")] == [0, 1, 2, 3, 4, 5, 6]
+
+
 # ---- reading
 
 def test_overview(app):
@@ -734,7 +744,7 @@ def test_srt_reading():
 
 
 def test_every_route_is_tested():
-    text = Path(__file__).read_text(encoding="utf-8")
+    text = "".join(p.read_text(encoding="utf-8") for p in Path(__file__).parent.glob("test_*.py"))
     import re
     for method, pattern, f in server.ROUTES:
         part = re.split(r"[(\\]", pattern.pattern)[0]

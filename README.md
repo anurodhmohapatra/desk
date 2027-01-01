@@ -2,7 +2,7 @@
 
 # Desk
 
-A completely free dashboard for your channels. It runs on your own computer, and works with YouTube today.
+A completely free dashboard for your channels. It runs on your own computer, and works with YouTube and Instagram.
 
 Free as in no plans, no trial, no "Pro", and no email in three days asking if everything is okay.
 
@@ -36,10 +36,11 @@ made-up numbers are thrown away when it stops. Already installed? Run `desk demo
 - All your channels in one place: views, what is growing now, and the moment people leave your video
 - Upload, schedule and edit videos, with thumbnails and SRT subtitles
 - Read, answer and hide comments. Even that one person who writes the same word eleven times
+- Instagram beside them: Reels and posts with their numbers, comments, and posting Reels
 - A database of your numbers that you, or your AI tool, can ask anything
 - Dark mode, because we know who you are
 
-There is no Desk server and no Desk account. Your data goes between Google and your computer. We could not sell it even if
+There is no Desk server and no Desk account. Your data goes between Google or Meta and your computer. We could not sell it even if
 we had a business model.
 
 ## Install
@@ -100,8 +101,8 @@ it has not refreshed for 30 days.
 Desk opens in a normal browser tab. It stops by itself 30 minutes after you close it, but never during an upload. Then the
 old address stops working too, so open Desk from its icon and not from a bookmark.
 
-**Want a separate window?** With Chrome or Edge, Desk can open in a window of its own, without tabs or an address bar. On the
-Overview page, press "Add or remove channels", then under "Open Desk in" choose "Separate window". The icon and `desk open`
+**Want a separate window?** With Chrome or Edge, Desk can open in a window of its own, without tabs or an address bar. In the
+sidebar, press "Add or remove channels", then under "Open Desk in" choose "Separate window". The icon and `desk open`
 follow your choice from the next time. Choose "Browser tab" there to go back. Without Chrome or Edge, you always get a tab.
 
 To pick only for one time, use `desk open --window` or `desk open --tab`.
@@ -118,6 +119,22 @@ Open Desk and it walks you through each step, with a button to the right Google 
    page shows your own email, then decide whether you trust yourself.
 
 You do this once. Then it is over, and you can tell people you "configured OAuth".
+
+### Instagram
+
+Press "Connect Instagram" on the channels page. It needs no Google key, so it also works on its own. You need:
+
+- A Business or Creator account on Instagram. Switching is free.
+- A Meta business portfolio, also free. You do not need a Facebook Page.
+- A small Meta app of your own, which gives you a token to paste into Desk. Desk shows every step.
+
+What is different from YouTube:
+
+- **Planned Reels wait in Desk, not at Instagram.** Desk must be open and the computer awake at that time. If Desk wakes up
+  more than an hour late, it posts nothing and tells you.
+- Instagram does not show other apps where people stop watching. You get Stayed (past 3 seconds) and the average watch time.
+- Captions can only be changed in the Instagram app. Desk posts Reels, not pictures or stories.
+- The token can end. Desk tells you, and you make a new one.
 
 ## Use it from Claude Code
 
@@ -142,10 +159,16 @@ keeps them.
 desk overview
 ```
 
-Anything that changes YouTube first shows what it would do, then stops. Add `--yes` when you mean it:
+Anything that changes YouTube or Instagram first shows what it would do, then stops. Add `--yes` when you mean it:
 
 ```bash
 desk upload film.mp4 --channel @you --title "My film" --kids no --at 2027-01-03T10:00
+```
+
+For a Reel, the description is the caption:
+
+```bash
+desk upload reel.mp4 --channel "Your Name on Instagram" --description "My caption" --now
 ```
 
 ## FAQ
@@ -180,8 +203,8 @@ YouTube takes two to three days to finish counting. Views are live. Refreshing f
 **Will it make my channel grow?**
 No. It shows you exactly where people got bored. What you do with that pain is up to you.
 
-**Does it do Instagram or LinkedIn?**
-Not yet. The name is "Desk" and not "YouTube Something" so we could keep that option open without an awkward rebrand.
+**Does it do LinkedIn?**
+Not yet. It does [Instagram](#instagram). The name is "Desk" and not "YouTube Something" so we could keep that option open without an awkward rebrand.
 
 **Does it work on Windows?**
 The code is written, but nobody has tried it on a real Windows computer yet. You could be the first. Think of the glory.
@@ -193,7 +216,7 @@ Open an issue and say what you did, what you expected and what happened. "It doe
 
 | What | Where it is kept |
 |---|---|
-| Key and sign-ins | Keychain on Mac, Credential Manager on Windows, the system keyring on Linux |
+| Key, sign-ins and Instagram token | Keychain on Mac, Credential Manager on Windows, the system keyring on Linux |
 | Numbers, comments, upload history | `~/Library/Application Support/Desk` on Mac, `%LOCALAPPDATA%\Desk` on Windows |
 
 - Desk answers only to your own computer. Other websites and other devices can't use it.
@@ -215,7 +238,8 @@ cd desk
 uv run pytest -n auto
 ```
 
-The tests use a stand-in YouTube on your computer (`tests/fake_youtube.py`), so no real channel is harmed.
+The tests use a stand-in YouTube and Instagram on your computer (`tests/fake_youtube.py`, `tests/fake_instagram.py`), so no
+real channel is harmed.
 
-Desk uses YouTube API Services. It is not made or endorsed by YouTube or Google. [MIT license](LICENSE): do what you like
+Desk uses YouTube API Services. It is not made or endorsed by YouTube, Google, Instagram or Meta. [MIT license](LICENSE): do what you like
 with it, and if it breaks, you may keep both pieces.

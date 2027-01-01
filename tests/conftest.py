@@ -9,10 +9,12 @@ import pytest
 import requests
 
 sys.path.insert(0, str(Path(__file__).parent))
+import fake_instagram  # noqa: E402
 import fake_youtube  # noqa: E402
 
-_fake = fake_youtube.start()
-os.environ.update(DESK_FAKE_GOOGLE=f"http://127.0.0.1:{_fake.server_address[1]}", DESK_WAIT="0.02", DESK_CHUNK="1000",
+_fake, _meta = fake_youtube.start(), fake_instagram.start()
+os.environ.update(DESK_FAKE_GOOGLE=f"http://127.0.0.1:{_fake.server_address[1]}", DESK_FAKE_META=f"http://127.0.0.1:{_meta.server_address[1]}",
+                  DESK_WAIT="0.02", DESK_CHUNK="1000",
                   PYTHON_KEYRING_BACKEND="filekeyring.Keyring", DESK_HOME=tempfile.mkdtemp())
 os.environ["DESK_TEST_VAULT"] = os.environ["DESK_HOME"] + "/vault.json"
 
@@ -78,4 +80,15 @@ def app(empty):
     empty.signin(B)
     result = sync.sync()
     assert result == {"Asli Test": [], "Pothi <b>Test</b>": []}, result
+    return empty
+
+
+@pytest.fixture
+def insta(empty):
+    """Desk with one Instagram account and no Google key. `insta.meta` is the stand-in Instagram."""
+    from desk import sync
+    empty.meta = _meta.world = fake_instagram.World()
+    empty.post("/api/instagram", {"token": fake_instagram.TOKEN})
+    result = sync.sync()
+    assert result == {"Asli Insta on Instagram": []}, result
     return empty

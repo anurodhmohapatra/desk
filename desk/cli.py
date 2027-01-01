@@ -1,4 +1,4 @@
-"""Desk's commands. Reading needs no permission. Anything that changes YouTube shows what it would do and stops,
+"""Desk's commands. Reading needs no permission. Anything that changes YouTube or Instagram shows what it would do and stops,
 unless --yes is given."""
 import argparse
 import json
@@ -82,7 +82,7 @@ def do_videos(a):
     d = stats.video_list()
     want = actions.channel_of(a.channel)["id"] if a.channel else None
     rows = [r for r in d["rows"] if (not want or r["channel_id"] == want) and
-            (not a.format or r["format"] == {"shorts": "S", "long": "L"}[a.format])][:a.limit]
+            (not a.format or r["format"] == {"shorts": "S", "long": "L", "reels": "R", "posts": "P"}[a.format])][:a.limit]
     show(a, rows, lambda rows: table(rows, [
         ("ID", lambda r: r["id"]), ("Published", lambda r: r["published"][:10] if r["privacy"] != "private" else "private"),
         ("Views", lambda r: num(r["views"])), ("Usual", lambda r: num(r["usual"], "{:.1f}x")),
@@ -99,6 +99,11 @@ def do_video(a):
 
     def text(d):
         s, w = d["stats"], d["watching"]
+        if d["site"] == "instagram":
+            return print(f"{d['description'] or d['full_title']}\n{d['channel']}, {local(d['published'])}, {d['link'] or ''}\n"
+                         f"Views {num(d['views'])}, {num(d['usual'], '{:.1f}x')} the usual. Reach {num(s['reach'])}, stayed past "
+                         f"3 seconds {num(s['stayed'], '{:.0f}%')}, average watch {num(s['average'], '{:.1f} s')}, likes per 100 "
+                         f"{num(s['likes'], '{:.1f}')}, saved {num(s['saved'])}, shared {num(s['shares'])}")
         print(f"{d['full_title']}\n{d['channel']}, {clock(d['seconds'])}, {d['privacy']}, {local(d['published'])}\n"
               f"Views {d['views']:,}, {num(d['usual'], '{:.1f}x')} the usual. Stayed {num(s['stayed'], '{:.0f}%')}, watched "
               f"{num(s['watched'], '{:.0f}%')}, likes per 100 {num(s['likes'], '{:.1f}')}, subs {num(s['subs'])}")
@@ -114,7 +119,7 @@ def do_video(a):
 
 def do_schedule(a):
     lib = stats.Library()
-    show(a, [lib.card(v) for v in stats.coming(lib)], lambda d: table(d, [
+    show(a, stats.coming_cards(lib), lambda d: table(d, [
         ("When", lambda r: local(r["publish_at"])), ("ID", lambda r: r["id"]), ("Channel", lambda r: r["channel"]),
         ("Video", lambda r: r["title"])]))
 
@@ -168,21 +173,31 @@ def do_upload(a):
                "description": Path(a.description_file).read_text(encoding="utf-8") if a.description_file else a.description,
                "tags": [t.strip() for t in (a.tags or "").split(",") if t.strip()],
                "thumbnail": str(Path(a.thumbnail).expanduser().resolve()) if a.thumbnail else None, "subtitles": subs,
-               "when": "time" if a.at else "now" if a.now else "private", "at": a.at, "kids": a.kids == "yes",
+               "when": "time" if a.at else "now" if a.now else "private", "at": a.at, "kids": a.kids and a.kids == "yes",
                "ai": a.ai, "again": a.again}
     p = actions.plan(details)
     d = p["details"]
     out = {"now": "PUBLIC AS SOON AS IT IS UPLOADED", "private": "Private"}.get(d["when"]) or f"Public on {local(d['at'])}"
+    reel = p["site"] == "instagram"
+    if reel and d["when"] == "now":
+        out = "POSTED FOR EVERYONE AS SOON AS IT IS UPLOADED"
     lines = [f"Channel: {p['channel_title']}", f"Title:   {d['title']}", f"File:    {p['file']}, {p['size'] / 1e6:.1f} MB",
              f"When:    {out}", f"Kids:    {'yes' if d['kids'] else 'no'}", f"AI:      {'yes' if d['ai'] else 'no'}",
              f"Extras:  {len(subs)} subtitle files, {'a' if d['thumbnail'] else 'no'} thumbnail"]
+    if reel:
+        lines = [lines[0], f"Caption: {d['description'] or '(none)'}", *lines[2:4], lines[5]]
+        if d["when"] == "time":
+            lines.append("Note:    Instagram cannot hold it, so Desk must be open and this computer awake at that time.")
     if p["before"]:
         lines.append(f"ALREADY UPLOADED to this channel on {local(p['before']['at'])}. Add --again to upload it twice.")
     if not ask(a, lines):
         return
     jid = actions.start(details)
+    if actions.job(jid)["state"] == "planned":
+        print("Planned. Keep Desk open and this computer awake at that time.")
+        return
     j = actions.work(jid)
-    print({"done": f"Done: https://youtu.be/{j['video']}", "failed": "It did not work."}.get(j["state"], f"State: {j['state']}"))
+    print({"done": "Done: posted on Instagram" if reel else f"Done: https://youtu.be/{j['video']}", "failed": "It did not work."}.get(j["state"], f"State: {j['state']}"))
     if j["note"]:
         print(j["note"])
     if j["state"] != "done":
@@ -332,7 +347,7 @@ def parser():
         if read:
             c.add_argument("--json", action="store_true", help="print it as JSON")
         if change:
-            c.add_argument("--yes", action="store_true", help="really do it on YouTube")
+            c.add_argument("--yes", action="store_true", help="really do it")
         return c
 
     def opening(c):
@@ -359,7 +374,7 @@ def parser():
     add("overview", do_overview, "the overview screen", read=True)
     c = add("videos", do_videos, "all videos with their numbers", read=True)
     c.add_argument("--channel")
-    c.add_argument("--format", choices=["shorts", "long"])
+    c.add_argument("--format", choices=["shorts", "long", "reels", "posts"])
     c.add_argument("--limit", type=int, default=50)
     add("video", do_video, "one video: numbers, drops, sources", read=True).add_argument("video", help="ID or link")
     add("schedule", do_schedule, "what is waiting to go out", read=True)
@@ -369,16 +384,16 @@ def parser():
     add("uploads", do_uploads, "recent uploads and their state", read=True)
     add("query", do_query, "ask the database anything in SQL (it cannot change it)", read=True).add_argument("sql")
 
-    c = add("upload", do_upload, "upload a video", change=True)
+    c = add("upload", do_upload, "upload a video to YouTube, or post a Reel on Instagram", change=True)
     c.add_argument("file")
     c.add_argument("--channel", required=True, help="@handle or name")
-    c.add_argument("--title", required=True)
-    c.add_argument("--description", default="")
+    c.add_argument("--title", default="", help="needed for YouTube. Instagram has only a caption")
+    c.add_argument("--description", default="", help="on Instagram this is the caption")
     c.add_argument("--description-file", help="read the description from a text file")
     c.add_argument("--tags", help="separated by commas")
     c.add_argument("--thumbnail")
     c.add_argument("--subtitles", action="append", metavar="FILE:LANGUAGE", help="can be given several times")
-    c.add_argument("--kids", choices=["yes", "no"], required=True, help="is it made for kids")
+    c.add_argument("--kids", choices=["yes", "no"], help="is it made for kids. YouTube needs this")
     c.add_argument("--ai", action="store_true", help="it shows realistic scenes made or changed with AI")
     c.add_argument("--again", action="store_true", help="upload it even though it was uploaded before")
     g = c.add_mutually_exclusive_group()
