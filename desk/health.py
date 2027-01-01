@@ -104,7 +104,7 @@ def checks():
             add(c["title"], not c["note"], c["note"] or "Connected and up to date.")
     synced = db.setting("synced")
     fresh = bool(synced) and datetime.now(timezone.utc) - db.when(synced) < timedelta(hours=36)
-    add("Numbers", fresh, "Fetched in the last day and a half." if fresh else "Not fetched for a while. Press Sync in the sidebar.")
+    add("Numbers", fresh, "Fetched in the last day and a half." if fresh else "Not fetched for a while. Press Sync now in the settings menu.")
     bad = db.rows("SELECT r.title, c.title AS own, r.note FROM rivals r JOIN channels c ON c.id=r.channel WHERE r.note IS NOT NULL AND r.note NOT LIKE 'Too few%'")
     if db.one("SELECT 1 AS x FROM rivals"):
         add("Research", not bad, f"{bad[0]['title']}, followed for {bad[0]['own']}: {bad[0]['note']}" if bad else "Every channel you follow could be read.",

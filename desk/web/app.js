@@ -4,6 +4,7 @@ class Html { constructor(s) { this.s = s; } toString() { return this.s; } }
 const esc = v => v instanceof Html ? v.s : Array.isArray(v) ? v.map(esc).join('') : v == null || v === false ? ''
   : String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 const h = (parts, ...values) => new Html(parts.reduce((out, p, i) => out + p + (i < values.length ? esc(values[i]) : ''), ''));
+const SEL = new Html(' selected'), option = (v, t, on) => h`<option value="${v}"${on ? SEL : ''}>${t}</option>`;
 const $ = (q, el = document) => el.querySelector(q), $$ = (q, el = document) => [...el.querySelectorAll(q)];
 const page = $('#page'), n = x => x == null ? '–' : Math.round(x).toLocaleString('en-US');
 const pct = x => x == null ? '–' : Math.round(x) + '%', one = x => x == null ? '–' : x.toFixed(1);
@@ -55,10 +56,11 @@ function confirmBox(content, yes) {
 
 // ---- the frame around every screen
 let app = {}, view = {}, data = null, seen = '', turn = 0;
-// In the order of the work: plan a video, publish it, learn from it.
-const MENU = [['', [['/', 'Overview']]], ['Plan', [['/playbook', 'Playbook'], ['/research', 'Research'], ['/ideas', 'Ideas']]],
-  ['Publish', [['/upload', 'Upload'], ['/schedule', 'Schedule'], ['/videos', 'Videos']]], ['Learn', [['/comments', 'Comments'], ['/results', 'Results']]]];
-const TABS = MENU.flatMap(g => g[1]);
+// In the order of the work: plan a video, publish it, learn from it. Each part has its own colour.
+const PARTS = [['plan', 'Plan', 'Ideas, research and your playbook', [['/ideas', 'Ideas'], ['/research', 'Research'], ['/playbook', 'Playbook']]],
+  ['publish', 'Publish', 'Uploads and your schedule', [['/upload', 'Upload'], ['/schedule', 'Schedule']]],
+  ['learn', 'Learn', 'Videos, results and comments', [['/videos', 'Videos'], ['/results', 'Results'], ['/comments', 'Comments'], ['/numbers', 'Numbers']]]];
+const TABS = [['/', 'Home'], ...PARTS.flatMap(p => p[3])];
 const LEAVE = 'You have text here that is not saved. Leave without saving it?';
 const mayLeave = () => view.sending ? confirm('The file is still being prepared. Leave and stop it?') : !(view.dirty && view.work) || confirm(LEAVE);
 const isDark = () => { const t = document.documentElement.dataset.theme; return t ? t === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches; };
@@ -71,7 +73,7 @@ const on = id => !pick || id === pick || app.channels.find(c => c.id === id)?.si
 const checkPick = () => { if (pick && !chosen() && !app.channels.some(c => c.site === pick)) pick = ''; };  // it was removed
 const short = c => both() ? c.title.replace(/ on Instagram$/, '') : c.title;
 const about = () => { const c = chosen(); return c ? short(c) + (both() ? ', ' + site(c) : '') : pick ? 'All ' + Object.fromEntries(SITES)[pick] : app.channels.length > 1 ? 'All channels' : app.channels[0]?.title; };
-const UPLOAD = link('/upload', 'Upload', 'btn main');
+const UPLOAD = link('/upload', 'Upload a video', 'btn main');
 async function choose(v) {
   if (!mayLeave()) return drawTop(true);
   pick = v; try { localStorage.setItem('pick', v); } catch (e) {}
@@ -80,34 +82,39 @@ async function choose(v) {
     const own = $$('[name=c]').find(x => x.value === v); if (own) { own.checked = true; fitUpload(); }
     return drawTop();
   }
+  if (location.search && WORK.test(path)) history.replaceState(null, '', path);
   if (TABS.some(t => t[0] === path)) { if (WORK.test(path)) await show(); else { Object.assign(view, {dirty: false, open: '', writing: ''}); await show(false); } scrollTo(0, 0); }
   else await go(path.startsWith('/videos/') ? '/videos' : path.startsWith('/ideas/') ? '/ideas' : '/');
 }
+const ICON = d => h`<svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+// A few channels are buttons. With more of them, or on a narrow screen, they are one list.
 function channelList() {
-  if (app.channels.length < 2) return '';
-  const views = cs => cs.some(c => c.views28 != null) ? n(cs.reduce((a, c) => a + (c.views28 || 0), 0)) : '';
-  const item = (v, name, cs, c) => h`<button class="it ${c && both() ? 'in' : ''}" data-act="pick" data-v="${v}" aria-pressed="${String(pick === v)}"><span class="cut" title="${name}">${c && dot(c.colour)}${name}</span><span class="m">${views(cs)}</span></button>`;
-  const of = k => app.channels.filter(c => c.site === k).sort((a, b) => (b.views28 || 0) - (a.views28 || 0));
-  return h`<div class="chs" role="group" aria-label="Channels"><p class="it s m"><span>Channels</span><span>28-day views</span></p>${item('', 'All channels', app.channels)}
-    ${SITES.map(([k, t]) => of(k).length > 0 && h`<div>${both() && item(k, 'All ' + t, of(k))}${of(k).map(c => item(c.id, short(c), [c], c))}</div>`)}</div>
-    <select id="pick" aria-label="Channel">${[['', 'All channels']].map(([v, t]) => h`<option value="${v}">${t}</option>`)}${SITES.map(([k, t]) => of(k).length > 0 && h`<optgroup label="${t}">${both() && h`<option value="${k}"${pick === k ? new Html(' selected') : ''}>All ${t}</option>`}${of(k).map(c => h`<option value="${c.id}"${pick === c.id ? new Html(' selected') : ''}>${short(c)}${both() && ', ' + t}</option>`)}</optgroup>`)}</select>`;
+  const cs = app.channels; if (cs.length < 2) return '';
+  const of = k => cs.filter(c => c.site === k).sort((a, b) => (b.views28 || 0) - (a.views28 || 0)), few = cs.length < 4 && !both();
+  const item = (v, name, c) => h`<button data-act="pick" data-v="${v}" aria-pressed="${String(pick === v)}" title="${name}">${c && dot(c.colour)}<span class="cut">${name}</span></button>`;
+  return h`${few && h`<div class="chs" role="group" aria-label="Channels">${item('', 'All channels')}${cs.map(c => item(c.id, short(c), c))}</div>`}
+    <select id="pick" class="${few ? 'few' : ''}" aria-label="Channel">${option('', 'All channels', !pick)}${SITES.map(([k, t]) => of(k).length > 0 && h`<optgroup label="${t}">${both() && option(k, 'All ' + t, pick === k)}${of(k).map(c => option(c.id, short(c) + (both() ? ', ' + t : ''), pick === c.id))}</optgroup>`)}</select>`;
 }
 let drawn = '';
 function drawTop(again) {
-  const path = location.pathname, plainTop = !app.channels?.length;
-  document.body.classList.toggle('setup', path.startsWith('/setup')); document.body.classList.toggle('side', !plainTop);
-  const put = html => { html = String(html); if (html !== drawn || again === true) { $('#top').innerHTML = drawn = html; const bar = $('nav'), here = $('nav [aria-current]'); if (here) bar.scrollLeft = here.getBoundingClientRect().left - bar.getBoundingClientRect().left - 20; } };  // an unchanged sidebar keeps its focus and place
-  const theme = h`<button class="link" data-act="theme" aria-label="Switch to ${isDark() ? 'light' : 'dark'}">${isDark() ? 'Light' : 'Dark'}</button>`;
-  if (plainTop) return put(h`<strong class="logo">Desk</strong>${theme}`);
-  const at = p => p === '/' ? path === '/' : path.startsWith(p);
+  const path = location.pathname, plainTop = !app.channels?.length, at = p => path === p || path.startsWith(p + '/'), part = PARTS.find(p => p[3].some(([x]) => at(x)));
+  document.body.classList.toggle('setup', path.startsWith('/setup')); document.body.classList.toggle('home', !plainTop && !part && !path.startsWith('/setup'));
+  document.body.dataset.part = part?.[0] || '';
+  const put = html => { html = String(html); if (html !== drawn || again === true) { const open = $('.menu')?.open, at = $$('.menu :is(summary,a,button)').indexOf(document.activeElement); $('#top').innerHTML = drawn = html; if (open && $('.menu')) $('.menu').open = true; if (at >= 0) $$('.menu :is(summary,a,button)')[at]?.focus(); $('.tabs [aria-current]')?.scrollIntoView({block: 'nearest', inline: 'center'}); } };  // an open settings menu stays open, for example while an upload counts up
+  const theme = cls => h`<button class="${cls}" data-act="theme">${isDark() ? 'Light' : 'Dark'} mode</button>`, now = on => on ? new Html(' aria-current="page"') : '';
+  if (plainTop) return put(h`<div class="in"><strong class="logo">Desk</strong><span class="gap"></span>${theme('link')}</div>`);
   const s = app.synced && new Date(app.synced), up = (app.jobs || []).find(j => j.state !== 'waiting') || (app.jobs || [])[0];
-  const when = app.syncing ? 'Syncing…' : s ? `Synced ${same(s, new Date()) ? 'today' : near(s)}, ${hour(s)}` : 'Not synced yet';
-  put(h`<strong class="logo">Desk</strong>${app.demo && h`<p class="s m demo">Demo with made-up channels</p>`}<nav aria-label="Main">${MENU.map(([name, tabs]) => h`<div${name ? h` role="group" aria-label="${name}"` : ''}>${name && h`<p class="it s m" aria-hidden="true">${name}</p>`}${tabs.map(([p, t]) => h`<a class="it" href="${p}"${at(p) ? new Html(' aria-current="page"') : ''}>${t}${p === '/playbook' && app.waiting > 0 && h`<span class="m" title="Suggestions waiting for your answer">${app.waiting}</span>`}</a>`)}</div>`)}</nav>
-    ${channelList()}<div class="foot">${up && h`<a class="s" href="/upload">${up.state === 'finishing' ? 'Finishing upload' : `Uploading ${Math.floor(100 * up.sent / up.size)}%`}</a>`}
-    <a class="s m" href="/setup/channels">Add or remove channels</a><a class="s ${app.trouble ? 'e' : 'm'}" href="/setup/health">Backup and health</a><button class="link" data-act="sync" title="Sync now"${app.syncing ? new Html(' disabled') : ''}>${when}</button>${theme}</div>`);
+  const when = s ? `Last synced ${same(s, new Date()) ? 'today' : near(s)}, ${hour(s)}` : 'Not synced yet';
+  put(h`<div class="in"><a class="logo" href="/">Desk</a><nav aria-label="Main">${[['home', 'Home', '', [['/']]], ...PARTS].map(([k, name, , tabs]) => h`<a class="${k}" href="${tabs[0][0]}"${now(k === 'home' ? path === '/' : part?.[0] === k)}>${name}</a>`)}</nav><span class="gap"></span>
+    ${up && h`<a class="s" href="/upload">${up.state === 'finishing' ? 'Finishing upload' : `Uploading ${Math.floor(100 * up.sent / up.size)}%`}</a>`}${channelList()}
+    <details class="menu"><summary aria-label="Settings${app.trouble ? ', something needs a look' : ''}">${ICON('M4 7h10M18 7h2M4 17h2M10 17h10M14 5v4M6 15v4')}${app.trouble && h`<i></i>`}</summary><div>${app.demo && h`<p class="s m">Demo with made-up channels</p>`}<a href="/setup/channels">Add or remove channels</a><a class="${app.trouble ? 'e' : ''}" href="/setup/health">Backup and health</a><button data-act="sync"${app.syncing ? new Html(' disabled') : ''}>${app.syncing ? 'Syncing…' : 'Sync now'}</button><p class="s m">${when}</p>${theme('')}</div></details></div>
+    ${part && h`<nav class="tabs" aria-label="${part[1]}"><div>${part[3].map(([p, t]) => h`<a href="${p}"${now(at(p))}>${t}${p === '/playbook' && app.waiting > 0 && h`<span class="count" title="Suggestions waiting for your answer">${app.waiting}</span>`}</a>`)}</div></nav>`}`);
 }
+const shut = e => { const m = $('.menu[open]'); if (m && (!e || !m.contains(e.target))) m.open = false; };
+document.addEventListener('click', shut, true);
+document.addEventListener('keydown', e => { const m = $('.menu[open]'); if (m && e.key === 'Escape') { m.open = false; $('summary', m).focus(); } });
 const SCREENS = [
-  [/^\/$/, 'Overview', () => '/api/overview' + (pick && '?channel=' + encodeURIComponent(pick)), drawOverview], [/^\/schedule$/, 'Schedule', '/api/schedule', drawSchedule],
+  [/^\/$/, 'Home', () => '/api/home' + (pick && '?channel=' + encodeURIComponent(pick)), drawHome], [/^\/numbers$/, 'Numbers', () => '/api/overview' + (pick && '?channel=' + encodeURIComponent(pick)), drawNumbers], [/^\/schedule$/, 'Schedule', '/api/schedule', drawSchedule],
   [/^\/videos$/, 'Videos', '/api/videos', drawVideos], [/^\/videos\/([\w-]{11}|\d{12,25})$/, 'Video', m => '/api/videos/' + m[1], drawVideo],
   [/^\/upload$/, 'Upload', '/api/jobs', drawUpload], [/^\/comments$/, 'Comments', '/api/comments', drawComments],
   [/^\/ideas$/, 'Ideas', '/api/ideas', drawIdeas], [/^\/ideas\/(\d{1,9})$/, 'Idea', m => '/api/ideas/' + m[1], drawIdea],
@@ -120,7 +127,7 @@ async function show(fresh = true, quiet = false) {
   if (!app.channels.length && !path.startsWith('/setup')) return go('/setup/channels', true);
   const [pattern, title, source, draw] = SCREENS.find(s => s[0].test(path)) || SCREENS[0], m = path.match(pattern);
   if (fresh) { view = {dirty: false}; page.innerHTML = ''; }
-  document.title = title === 'Overview' ? 'Desk' : title + ' – Desk';
+  document.title = title === 'Home' ? 'Desk' : title + ' – Desk';
   drawTop();
   try {
     const from = typeof source === 'function' ? source(m) : source, got = from ? await api(from) : null;
@@ -154,6 +161,7 @@ document.addEventListener('click', e => {
   if (a && !a.hasAttribute('download') && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.button) {
     e.preventDefault();
     if (!mayLeave()) return;
+    shut();
     return go(a.getAttribute('href'));
   }
   const b = e.target.closest('[data-act]'); if (b) return void ACTS[b.dataset.act]?.(b, b.dataset);
@@ -168,7 +176,7 @@ const ACTS = {
   set(b, d) { view[d.k] = d.v; view.draw(); const again = $(`[data-act=set][data-k="${d.k}"][data-v="${CSS.escape(d.v)}"]`); again?.focus(); },
 };
 const group = (label, k, options) => h`<div class="group" role="group" aria-label="${label}">${options.map(([v, t]) => h`<button data-act="set" data-k="${k}" data-v="${v}" aria-pressed="${String(view[k] === v)}">${t}</button>`)}</div>`;
-const head = (title, sub, extra) => h`<div class="head"><div><h1>${title}</h1>${sub && h`<p class="s m">${sub}</p>`}</div>${extra}${UPLOAD}</div>`;
+const head = (title, sub, extra) => h`<div class="head"><div><h1>${title}</h1>${sub && h`<p class="s m">${sub}</p>`}</div>${extra}</div>`;
 
 // ---- tables of videos, shared by Overview and Videos. On a narrow screen the less important columns go first.
 const secs = x => x == null ? '–' : x.toFixed(1) + ' s';
@@ -181,8 +189,48 @@ const LATER = {likes: 'x1', subs: 'x1', saved: 'x1', shares: 'x1', published: 'x
 const videoTable = (rows, cols, title) => h`<table class="vids"><thead><tr><th scope="col">Video</th>${cols.map(c => h`<th scope="col" class="n ${LATER[c[0]]}"${title(c)[1]}>${title(c)[0]}</th>`)}</tr></thead>
   <tbody>${rows.map(r => h`<tr data-go="/videos/${r.id}"><th scope="row"><div class="vid">${thumb(r)}<div><a class="plain cut" href="/videos/${r.id}" title="${r.title}">${r.title}</a><div class="s m cut">${dot(r.colour)}${r.channel}${r.seconds ? ', ' + clock(r.seconds) : ''}</div></div></div></th>${cols.map(([k]) => h`<td class="n ${LATER[k]}">${CELL[k](r)}</td>`)}</tr>`)}</tbody></table>`;
 
-// ---- overview
-function drawOverview() {
+// ---- home: one panel for each part of the work, each with one next step
+let skipped = []; try { skipped = JSON.parse(localStorage.getItem('skipped')) || []; } catch (e) {}
+const big = (v, to) => v?.thumb ? h`<a class="pic" href="${to}" tabindex="-1" aria-hidden="true"><img src="${v.thumb}" alt=""></a>` : '';
+const words = (text, by, to) => h`<a class="pic words" href="${to}"><span class="two">${text}</span>${by && h`<span class="s m cut">${by}</span>`}</a>`;
+function planPanel(d) {
+  const v = d.steps.find(x => !skipped.includes(x.id + x.verdict)), g = d.gaining.items.find(x => !skipped.some(k => k.startsWith(x.id))), s = d.stages, going = s.script + s.ready;
+  const more = d.suggestions.count ? link('/playbook?channel=' + encodeURIComponent(d.suggestions.channel), `${plural(d.suggestions.count, 'playbook suggestion')} to answer`)
+    : going ? link('/ideas', `${plural(going, 'idea')} in progress`) : s.idea ? link('/ideas', plural(s.idea, 'idea') + ' waiting') : link('/research', 'See what works for others');
+  const start = link('/ideas', 'Open ideas', 'btn main');
+  if (!v) return [g ? big(g, '/videos/' + g.id) : words('What will you make next?', '', '/ideas'), g ? `“${g.title}” is gaining views` : 'Write down your next idea', more, start];
+  const text = v.verdict === 'winner' ? `Make another one like “${v.title}”` : `“${v.title}”: ${v.says[0].toLowerCase() + v.says.slice(1)}`;
+  return [big(v, '/videos/' + v.id) || words(v.title, v.channel, '/videos/' + v.id), text, h`${v.verdict === 'winner' ? `It reached ${times(v.times)} your usual after ${v.window}.` : v.next} ${h`<button class="link" data-act="skip" data-v="${v.id + v.verdict}">Not this one</button>`}<br>${more}`,
+    v.verdict === 'winner' ? h`<button class="main" data-act="another" data-v="${v.id}">Start this idea</button>` : link('/videos/' + v.id, 'Open this video', 'btn main')];
+}
+function publishPanel(d) {
+  const [v, w] = d.coming, at = x => { const t = new Date(x.publish_at); return `${near(t).replace(/^To/, 'to')} at ${hour(t)}`; };
+  if (!v) return [words('Nothing is scheduled', '', '/schedule'), 'Your next video can go out while you sleep', link('/schedule', 'Open schedule'), UPLOAD];
+  return [big(v, '/schedule') || words(v.title, v.channel, '/schedule'), `“${v.title}” goes out ${at(v)}`, link('/schedule', w ? `Then “${w.title}”, ${near(new Date(w.publish_at)).replace(/^To/, 'to')}` : 'Nothing after that yet'), UPLOAD];
+}
+function learnPanel(d) {
+  const c = d.comments, r = d.checked, more = link('/results', 'See your latest results');
+  if (c.count) return [words(`“${c.last.text}”`, c.last.video && 'On ' + c.last.video, '/comments'), c.count === 1 ? '1 comment is waiting for a reply' : `${n(c.count)} comments are waiting for a reply`, more, link('/comments', 'Read comments', 'btn main')];
+  if (r) return [big(r, '/videos/' + r.id) || words(r.title, r.channel, '/videos/' + r.id), `“${r.title}”: ${r.says[0].toLowerCase() + r.says.slice(1)}`, c.replied ? 'Every comment has a reply' : 'No comments are waiting', link('/results', 'See results', 'btn main')];
+  return [words('Results come 2 days after a video goes out', '', '/results'), 'No comments are waiting', link('/numbers', 'See your numbers'), link('/videos', 'See your videos', 'btn main')];
+}
+const troubles = d => d.channels.filter(c => c.note || c.status !== 'ok').map(c => h`<p class="trouble">${c.title}: ${c.status !== 'ok' ? insta(c) ? h`The token has ended. ${link('/setup/instagram', 'Give Desk a new one')}` : h`Google has ended this sign-in. ${link('/setup/channels', 'Sign in again')}` : c.note}</p>`);
+const dayBars = d => { const top = Math.max(1, ...d.days.map(x => x.views)); return h`<div class="spark" role="img" aria-label="Views each day: ${d.days.map(x => `${day(plain(x.day))} ${n(x.views)}`).join(', ')}">${d.days.map(x => h`<div title="${wday(plain(x.day))}: ${n(x.views)}"><i${x.views === top ? new Html(' class="top"') : ''} style="height:${Math.max(3, Math.round(x.views / top * 112))}px"></i>${plain(x.day).getDate()}</div>`)}</div>`; };
+function drawHome() {
+  const d = data, g = d.gaining.items[0], has = d.channels.some(c => c.views != null), views = d.channels.reduce((a, c) => a + (c.views || 0), 0), panels = {plan: planPanel, publish: publishPanel, learn: learnPanel};
+  const line = d.first ? 'You can close this page and it will carry on.' : g ? `“${g.title}” is growing fastest, with ${n(g.gain)} new views since ${wday(new Date(d.gaining.since))}.` : has ? 'Nothing is gaining many views right now.' : 'The first numbers show here once they are counted.';
+  page.innerHTML = h`<section class="sky"><div class="in"><div><h1>${d.first ? 'Desk is fetching your past numbers' : has ? `${n(views)} views in 28 days` : 'Your next video starts here'}</h1><p>${line} ${link('/numbers', d.first ? 'See what arrives when' : 'See all numbers')}</p>${troubles(d)}</div>${!d.first && d.days.length > 1 && dayBars(d)}</div></section>
+  <div class="in panels">${PARTS.map(([k, name, what, tabs]) => { const [pic, text, more, button] = panels[k](d); return h`<section class="panel ${k}"><h2>${link(tabs[0][0], name)}</h2><p>${what}</p>${pic}<p class="say">${text}</p><p class="more">${more}</p>${button}</section>`; })}</div>`;
+}
+ACTS.skip = (b, d) => { skipped = [...skipped, d.v].slice(-200); try { localStorage.setItem('skipped', JSON.stringify(skipped)); } catch (e) {} drawHome(); $('.plan .main')?.focus(); };
+ACTS.another = (b, d) => doing(b, 'Starting…', async () => {
+  const v = data.steps.find(x => x.id === d.v), from = insta(v) ? v.link || '' : 'https://www.youtube.com/watch?v=' + v.id;
+  const {id} = await api('/api/ideas', {channel: v.channel_id, title: `Another one like “${v.title}”`.slice(0, 200), note: `“${v.title}” reached ${times(v.times)} your usual after ${v.window}. ${v.next}`, link: from});
+  await go('/ideas/' + id);
+});
+
+// ---- numbers
+function drawNumbers() {
   const d = data, up = d.upto && plain(d.upto), yt = d.channels.filter(c => !insta(c)), ig = d.channels.filter(insta), one1 = d.channels.length === 1 && d.channels[0];
   const line = d.first ? 'Desk is fetching your past numbers. You can close this page and it will carry on.'
     : d.headline && `${d.headline.n} of ${d.headline.of} videos brought ${d.headline.share}% of ${d.headline.channel}'s views.`;
@@ -192,21 +240,17 @@ function drawOverview() {
     : [[people, fans], ...(one1 ? insta(one1) ? [['Reach', n(one1.reach)], ['Posts', n(d.count)]] : [['Stayed', pct(one1.stayed)], ['Watched', pct(one1.watched)]] : [['Videos', n(d.count)]])])];
   const channels = (cs, name, fan, cols) => cs.length > 0 && h`<table><thead><tr><th scope="col">${name}</th><th scope="col" class="n">${fan}</th><th scope="col" class="n">Views</th>${cols.map(([, t]) => h`<th scope="col" class="n">${t}</th>`)}</tr></thead><tbody>${cs.map(c => h`<tr><th scope="row"><button class="link name" data-act="pick" data-v="${c.id}">${dot(c.colour)}${short(c)}</button></th><td class="n">${c.subs == null ? wait('Hidden') : n(c.subs)}</td>
     <td class="n">${c.views != null ? n(c.views) : wait(c.ready ? 'Not counted yet' : 'On its way')}</td>${cols.map(([k, , f]) => h`<td class="n">${c[k] != null ? f(c[k]) : wait(c.ready ? '–' : 'On its way')}</td>`)}</tr>`)}</tbody></table>`;
-  const problems = d.channels.filter(c => c.note || c.status !== 'ok'), top = Math.max(1, ...d.days.map(x => x.views));
+  const top = Math.max(1, ...d.days.map(x => x.views));
   const count = x => x < 1e5 ? n(x) : new Intl.NumberFormat('en-US', {notation: 'compact', maximumFractionDigits: 1}).format(x);
-  const cols = yt.length && ig.length ? [['views', 'Views'], ['stayed', 'Stayed'], ['published', 'Published']] : yt.length ? [['views', 'Views'], ['stayed', 'Stayed'], ['watched', 'Watched'], ['published', 'Published']]
-    : [['views', 'Views'], ['stayed', 'Stayed'], ['reach', 'Reach'], ['saved', 'Saved'], ['published', 'Published']];
   const each = h`<section><h2>${pick ? 'These channels' : 'Your channels'}</h2><div class="stack" style="gap:20px;margin-top:10px">${channels(yt, 'YouTube', 'Subscribers', [['stayed', 'Stayed', pct], ['watched', 'Watched', pct]])}${channels(ig, 'Instagram', 'Followers', [['reach', 'Reach', n]])}</div></section>`;
-  page.innerHTML = h`<section>${head(about(), up ? `Last 28 days. YouTube has finished counting up to ${day(up)}.` : 'Last 28 days')}${line && h`<p class="big wide" style="margin-bottom:16px">${line}</p>`}
+  page.innerHTML = h`<section>${head('Numbers', about() + '. ' + (up ? `Last 28 days. YouTube has finished counting up to ${day(up)}.` : 'Last 28 days'))}${line && h`<p class="big wide" style="margin-bottom:16px">${line}</p>`}
   ${!d.first && h`<dl class="kpi">${figures.map(([a, b]) => h`<div><dt class="s m">${a}</dt><dd>${b}</dd></div>`)}</dl>`}
-  ${problems.map(c => h`<p class="s e" style="margin-top:12px">${c.title}: ${c.status !== 'ok' ? insta(c) ? h`The token has ended. ${link('/setup/instagram', 'Give Desk a new one')}` : h`Google has ended this sign-in. ${link('/setup/channels', 'Sign in again')}` : c.note}</p>`)}</section>
+  ${troubles(d)}</section>
   ${d.first ? h`${each}${firstDay(d)}` : h`<div class="cols"><div class="stack">
   ${d.days.length > 0 && h`<section>${yt.length > 0 && ig.length > 0 && h`<p class="sites s" aria-hidden="true"><span><i></i>YouTube</span><span><i class="g"></i>Instagram</span></p>`}<h2>Views each day</h2><p class="s m">With how many videos went out that day</p><div class="bars">${d.days.map(x => { const part = v => Math.round(v / top * 130), g = x.instagram, y = x.views - g; return h`<div><div class="col"><span>${count(x.views)}</span>${g > 0 && h`<i class="g" style="height:${Math.max(2, part(g))}px" title="Instagram ${n(g)}"></i>`}${(y > 0 || !g) && h`<i style="height:${Math.max(2, part(y))}px" title="YouTube ${n(y)}"></i>`}</div><span class="d">${say(plain(x.day), {weekday: 'short'})}</span> ${plain(x.day).getDate()}<div class="m">${plural(x.videos, 'video')}</div></div>`; })}</div></section>`}
-  <section><h2>Latest videos</h2>${d.latest.length ? videoTable(d.latest, cols, c => [c[1], '']) : h`<p class="m" style="margin-top:8px">No videos yet.</p>`}<p class="s" style="margin-top:14px">${link('/videos', d.videos === 1 ? 'See your video' : `See all ${n(d.videos)} videos`)}</p></section>
   ${!one1 && each}</div><div class="stack">
   <section><h2>Gaining views now</h2>${d.gaining.items.length ? h`<p class="s m">Added since ${wday(new Date(d.gaining.since))}</p><ul class="list">${d.gaining.items.map(v => h`<li class="gain">${thumb(v)}<span><a class="plain two" href="/videos/${v.id}">${v.title}</a><span class="s m cut">${dot(v.colour)}${v.channel}, ${v.days ? plural(v.days, 'day') + ' old' : 'new today'}</span></span><strong>+${n(v.gain)}</strong></li>`)}</ul>`
     : h`<p class="m" style="margin-top:8px">No new views to show yet.</p>`}</section>
-  <section><h2>Coming up</h2>${d.coming.length ? h`<ul class="list">${d.coming.map(v => { const t = new Date(v.publish_at); return h`<li><b>${near(t)}, ${hour(t)}</b><div>${v.title}</div><div class="s m">${dot(v.colour)}${v.channel}</div></li>`; })}</ul>` : h`<p class="m" style="margin-top:8px">Nothing is scheduled.</p>`}<p class="s" style="margin-top:14px">${link('/schedule', 'Open schedule')}</p></section>
   ${d.earning.length > 0 && h`<section><h2>On the way to earning</h2><ul class="list">${d.earning.map(e => h`<li><b>${dot(e.colour)}${e.title}</b>${e.done ? h`<div class="s">Has reached the numbers YouTube asks for</div>` : h`<div class="s">${n(e.subs)} of ${n(e.subs_need)} subscribers</div>${meter(e.subs, e.subs_need)}<div class="s">${e.kind === 'shorts' ? (e.have == null ? 'Shorts views not counted yet' : `${n(e.have)} of ${e.need / 1e6} million engaged Shorts views in 90 days`) : e.have == null ? 'Watch hours not counted yet' : `${n(e.have)} of ${n(e.need)} watch hours in a year`}</div>${meter(e.have, e.need)}`}</li>`)}</ul></section>`}</div></div>`}`;
 }
 const meter = (have, need) => h`<div class="meter" aria-hidden="true"><i style="width:${Math.min(100, 100 * (have || 0) / need).toFixed(1)}%"></i></div>`;
@@ -230,7 +274,7 @@ function drawSchedule() {
       : h`<a class="ev c${v.colour}" href="/videos/${v.id}"><b>${hour(at(v))}</b><span>${v.title}</span></a>`)}</div>`);
   }
   const v = list.find(x => x.id === view.open && waits(x));
-  page.innerHTML = h`<section>${head('Schedule', about())}<div class="tools"><span class="s row" style="gap:6px 20px">${data.channels.filter(c => on(c.id)).map(c => h`<span class="sw who c${c.colour}"><i></i>${c.title}</span>`)}<span class="sw"><i></i>Scheduled</span><span class="sw"><i class="o"></i>Published</span></span>
+  page.innerHTML = h`<section>${head('Schedule', about(), UPLOAD)}<div class="tools"><span class="s row" style="gap:6px 20px">${data.channels.filter(c => on(c.id)).map(c => h`<span class="sw who c${c.colour}"><i></i>${c.title}</span>`)}<span class="sw"><i></i>Scheduled</span><span class="sw"><i class="o"></i>Published</span></span>
   <div class="row"><button data-act="weeks" data-by="-2">Earlier</button>${move !== 0 && h`<button data-act="weeks" data-by="0">Today</button>`}<button data-act="weeks" data-by="2">Later</button></div></div>
   <div class="scroll"><div class="cal"><div class="wk">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map(x => h`<span>${x}</span>`)}</div><div class="wk days">${cells}</div></div></div></section>
   <section>${v && h`<div class="edit" data-area data-form><h2>${v.title}</h2><p class="s m" style="margin:4px 0 16px">${dot(v.colour)}${v.channel}, ${v.job ? 'waiting in Desk. Desk must be open and this computer awake at that time.' : h`private on YouTube until it goes out. ${link('/videos/' + v.id, 'Open video')}`}</p>
@@ -249,6 +293,13 @@ ACTS.unplan = b => doing(b, 'Stopping…', async () => { await api(`/api/jobs/${
 // ---- videos
 const FORMATS = [['S', 'Shorts'], ['L', 'Long videos'], ['R', 'Reels'], ['P', 'Posts']];
 const HELP = {stayed: ['Stayed', 'Views that carried on past the first moment. Low means the opening is weak.'], clicks: ['Click rate', 'How often people click after seeing the thumbnail. Low means the title or thumbnail needs work.']};
+let asTable = false; try { asTable = localStorage.getItem('table') === '1'; } catch (e) {}
+ACTS.layout = (b, d) => { asTable = d.v === '1'; try { localStorage.setItem('table', d.v); } catch (e) {} drawVideos(); $(`[data-act=layout][data-v="${d.v}"]`).focus(); };
+function videoGrid(rows) {
+  const out = rows.filter(r => !r.publish_at), wait = rows.length - out.length;
+  return h`${out.length ? h`<ul class="grid">${out.map(r => h`<li><a href="/videos/${r.id}"><span class="shot">${r.thumb && h`<img src="${r.thumb}" alt="" loading="lazy">`}</span><b class="two">${r.title}</b><span class="s m">${n(r.views)} views, ${r.privacy === 'private' ? 'private' : CELL.published(r)}</span>${!chosen() && app.channels.length > 1 && h`<span class="s m cut">${dot(r.colour)}${r.channel}</span>`}${r.usual >= 2 && h`<span class="hit">${times(r.usual)} your usual</span>`}</a></li>`)}</ul>` : h`<p>Nothing is published here yet.</p>`}
+  ${wait > 0 && h`<p class="m" style="margin-top:32px">${plural(wait, 'more video')} ${wait === 1 ? 'is' : 'are'} waiting to go out. ${link('/schedule', 'Open schedule')}</p>`}`;
+}
 function drawVideos() {
   const mine = data.rows.filter(r => on(r.channel_id)), some = FORMATS.filter(([k]) => mine.some(r => r.format === k)), kinds = some.length > 1 ? [['', 'All'], ...some] : some;
   if (!kinds.some(([k]) => k === view.format)) view.format = kinds[0]?.[0] ?? '';
@@ -261,10 +312,10 @@ function drawVideos() {
   rows.sort((a, b) => { const x = val(a), y = val(b); return x == null ? y == null ? 0 : 1 : y == null ? -1 : x < y ? way : x > y ? -way : 0; });
   const topics = S ? data.topics[chosen() ? pick : ''] || [] : [];
   const title = ([k, t]) => [h`<button data-act="sort" data-v="${k}">${t}${sort === k && h`<span aria-hidden="true">${view.up ? ' ↑' : ' ↓'}</span>`}</button>`, sort === k ? new Html(` aria-sort="${view.up ? 'ascending' : 'descending'}"`) : ''];
-  page.innerHTML = h`<section>${head('Videos', `${about()}, ${plural(rows.length, 'video')}`)}${kinds.length > 1 && h`<div class="tools">${group('Format', 'format', kinds)}</div>`}
-  ${rows.length ? videoTable(rows, cols, title) : h`<p>No videos here yet.</p>`}
-  ${topics.length > 0 && h`<div style="margin-top:44px"><h2>By topic</h2><p class="s m" style="margin:2px 0 14px">YouTube gives each video its topics, and one video can have several. Shown once a topic has 3 counted Shorts.</p><div class="scroll"><table style="min-width:620px"><thead><tr><th scope="col" style="width:34%">Topic</th><th scope="col" class="n">Shorts counted</th><th scope="col" class="n">Against usual</th><th scope="col" class="n">Stayed</th><th scope="col" class="n">Watched</th></tr></thead><tbody>${topics.map(t => h`<tr><th scope="row"><b>${t.topic}</b></th><td class="n">${t.count}</td><td class="n">${times(t.usual)}</td><td class="n">${pct(t.stayed)}</td><td class="n">${pct(t.watched)}</td></tr>`)}</tbody></table></div></div>`}
-  ${rows.length > 0 && h`<dl class="terms" style="margin-top:24px">${[...(!f ? [['Stayed', 'Views of a Short or Reel that carried on past the first moment. Low means the opening is weak.']] : !I ? [HELP[hook], ['Watched', 'How much of the video people watch on average. Low means the story loses them.']] : view.format === 'R' ? [['Stayed', 'Views that carried on past the first 3 seconds. Low means the opening is weak.'], ['Average watch', 'How long people watch the Reel on average.'], ['Reach', 'How many different accounts saw it. This is Instagram\'s estimate.']] : [['Reach', 'How many different accounts saw it. This is Instagram\'s estimate.']]), ['Likes per 100', 'Likes for every 100 views. Shows whether people enjoyed it.'], ['Against usual', 'Views next to the middle video of that channel at the same age. 2× means twice as many.']].map(([a, b]) => h`<div><dt>${a}</dt><dd>${b}</dd></div>`)}</dl>
+  page.innerHTML = h`<section>${head('Videos', `${about()}, ${plural(rows.length, 'video')}`)}<div class="tools">${kinds.length > 1 && group('Format', 'format', kinds)}<span class="gap"></span>${rows.length > 0 && h`<div class="group" role="group" aria-label="Show as">${[['0', 'Pictures'], ['1', 'Table']].map(([v, t]) => h`<button data-act="layout" data-v="${v}" aria-pressed="${String(asTable === (v === '1'))}">${t}</button>`)}</div>`}</div>
+  ${!rows.length ? h`<p>No videos here yet.</p>` : asTable ? videoTable(rows, cols, title) : videoGrid(rows.sort((a, b) => a.published < b.published ? 1 : -1))}
+  ${asTable && topics.length > 0 && h`<div style="margin-top:44px"><h2>By topic</h2><p class="s m" style="margin:2px 0 14px">YouTube gives each video its topics, and one video can have several. Shown once a topic has 3 counted Shorts.</p><div class="scroll"><table style="min-width:620px"><thead><tr><th scope="col" style="width:34%">Topic</th><th scope="col" class="n">Shorts counted</th><th scope="col" class="n">Against usual</th><th scope="col" class="n">Stayed</th><th scope="col" class="n">Watched</th></tr></thead><tbody>${topics.map(t => h`<tr><th scope="row"><b>${t.topic}</b></th><td class="n">${t.count}</td><td class="n">${times(t.usual)}</td><td class="n">${pct(t.stayed)}</td><td class="n">${pct(t.watched)}</td></tr>`)}</tbody></table></div></div>`}
+  ${asTable && rows.length > 0 && h`<dl class="terms" style="margin-top:24px">${[...(!f ? [['Stayed', 'Views of a Short or Reel that carried on past the first moment. Low means the opening is weak.']] : !I ? [HELP[hook], ['Watched', 'How much of the video people watch on average. Low means the story loses them.']] : view.format === 'R' ? [['Stayed', 'Views that carried on past the first 3 seconds. Low means the opening is weak.'], ['Average watch', 'How long people watch the Reel on average.'], ['Reach', 'How many different accounts saw it. This is Instagram\'s estimate.']] : [['Reach', 'How many different accounts saw it. This is Instagram\'s estimate.']]), ['Likes per 100', 'Likes for every 100 views. Shows whether people enjoyed it.'], ['Against usual', 'Views next to the middle video of that channel at the same age. 2× means twice as many.']].map(([a, b]) => h`<div><dt>${a}</dt><dd>${b}</dd></div>`)}</dl>
   <p class="s m" style="margin-top:24px;max-width:80ch">${I ? 'Numbers are from the last sync. Instagram can take up to two days to finish counting.' : 'Views are from the last sync.'}${!I && data.upto && mine.some(r => !insta(r)) && ` The other numbers are counted up to ${day(plain(data.upto))}, because YouTube takes two to three days.`}</p>`}</section>`;
 }
 ACTS.sort = (b, d) => { view.up = (view.sort || 'published') === d.v && !view.up; view.sort = d.v; drawVideos(); $(`[data-act=sort][data-v=${d.v}]`)?.focus(); };
@@ -282,7 +333,7 @@ function drawVideo() {
   const v = data, s = v.stats, u = v.usuals, S = v.format === 'S', t = new Date(v.published), wait = v.publish_at;
   const stat = (name, value, usual) => h`<div><dt>${name}</dt><dd><b>${value}</b>${usual}</dd></div>`, use = (x, f) => x == null ? '' : 'usual ' + f(x);
   const out = wait ? `goes public ${near(new Date(wait))} at ${hour(new Date(wait))}` : v.privacy === 'private' ? 'private' : `published ${wday(t)} at ${hour(t)}`;
-  page.innerHTML = h`<p class="crumb">${link('/videos', 'All videos')}${UPLOAD}</p><section class="top">${v.thumb ? h`<img class="${v.format}" src="${v.thumb.replace(/mqdefault\.jpg$/, 'hqdefault.jpg')}" alt="Video thumbnail">` : ''}<div><p class="s m">${dot(v.colour)}${v.channel}, ${S ? 'Short' : 'video'}, ${out}. ${v.comments > 0 && h`${link('/comments', plural(v.comments, 'comment'))}. `}${!app.demo && h`<a href="https://www.youtube.com/watch?v=${v.id}" target="_blank" rel="noopener">Open on YouTube</a>`}</p><h1>${v.title}</h1>
+  page.innerHTML = h`<p class="crumb">${link('/videos', 'All videos')}</p><section class="top">${v.thumb ? h`<img class="${v.format}" src="${v.thumb.replace(/mqdefault\.jpg$/, 'hqdefault.jpg')}" alt="Video thumbnail">` : ''}<div><p class="s m">${dot(v.colour)}${v.channel}, ${S ? 'Short' : 'video'}, ${out}. ${v.comments > 0 && h`${link('/comments', plural(v.comments, 'comment'))}. `}${!app.demo && h`<a href="https://www.youtube.com/watch?v=${v.id}" target="_blank" rel="noopener">Open on YouTube</a>`}</p><h1>${v.title}</h1>
   <dl class="stats">${stat('Views now', n(v.views), v.usual != null ? `${times(v.usual)} usual at ${plural(v.usual_days, 'day')}` : v.early && v.privacy !== 'private' ? 'too early to compare' : '')}${S ? stat('Stayed', pct(s.stayed), use(u.stayed, pct)) : stat('Click rate', s.clicks == null ? '–' : one(s.clicks) + '%', use(u.clicks, x => one(x) + '%'))}${stat('Watched', pct(s.watched), use(u.watched, pct))}${stat('Likes per 100', one(s.likes), use(u.likes, one))}${stat('Subs gained', n(s.subs), use(u.subs, n))}</dl></div></section>
   <div class="cols"><div class="stack"><section><h2>Where people stop watching</h2>${plot(v)}</section>
   ${v.sources.length > 0 && h`<section><h2>Where views came from</h2><p class="s m" style="margin:2px 0 14px">Up to ${day(plain(v.upto))}</p><table><thead><tr><th scope="col">Source</th><th scope="col" class="n">Views</th><th scope="col" class="n">Share</th></tr></thead><tbody>${v.sources.map(x => h`<tr><th scope="row">${x.name}</th><td class="n">${n(x.views)}</td><td class="n">${one(x.share)}%</td></tr>`)}</tbody></table></section>`}</div>
@@ -301,7 +352,7 @@ function drawVideo() {
 function drawPost() {
   const v = data, s = v.stats, u = v.usuals, t = new Date(v.published), R = v.format === 'R';
   const stat = (name, value, usual, f) => h`<div><dt>${name}</dt><dd><b>${value}</b>${usual == null ? '' : f ? 'usual ' + f(usual) : usual}</dd></div>`;
-  page.innerHTML = h`<p class="crumb">${link('/videos', 'All videos')}${UPLOAD}</p><section class="top">${v.thumb && h`<img class="${v.format}" src="${v.thumb}" alt="Cover picture">`}<div><p class="s m">${dot(v.colour)}${v.channel}, ${R ? 'Reel' : 'post'}, published ${wday(t)} at ${hour(t)}. ${v.comments > 0 && h`${link('/comments', plural(v.comments, 'comment'))}. `}${v.link?.startsWith('https://www.instagram.com/') && h`<a href="${v.link}" target="_blank" rel="noopener">Open on Instagram</a>`}</p><h1>${v.title}</h1>
+  page.innerHTML = h`<p class="crumb">${link('/videos', 'All videos')}</p><section class="top">${v.thumb && h`<img class="${v.format}" src="${v.thumb}" alt="Cover picture">`}<div><p class="s m">${dot(v.colour)}${v.channel}, ${R ? 'Reel' : 'post'}, published ${wday(t)} at ${hour(t)}. ${v.comments > 0 && h`${link('/comments', plural(v.comments, 'comment'))}. `}${v.link?.startsWith('https://www.instagram.com/') && h`<a href="${v.link}" target="_blank" rel="noopener">Open on Instagram</a>`}</p><h1>${v.title}</h1>
   <dl class="stats">${stat('Views now', n(v.views), v.usual != null ? `${times(v.usual)} usual at ${plural(v.usual_days, 'day')}` : v.early ? 'too early to compare' : '')}${stat('Reach', n(s.reach), u.reach, n)}${R && h`${stat('Stayed', pct(s.stayed), u.stayed, pct)}${stat('Average watch', secs(s.average), u.average, secs)}`}${stat('Likes per 100', one(s.likes), u.likes, one)}${stat('Saved', n(s.saved), u.saved, n)}${stat('Shared', n(s.shares), u.shares, n)}${!R && stat('Followers gained', n(s.subs), u.subs, n)}</dl></div></section>
   <section><h2>Caption</h2><p class="wide" style="white-space:pre-wrap;margin-top:8px">${v.description || 'No caption.'}</p></section>
   <p class="s m wide">Instagram does not show other apps where people stop watching, and a caption can only be changed in the Instagram app.</p>`;
@@ -416,7 +467,7 @@ function drawComments() {
   view.show ??= 'need';
   const rows = data.rows.filter(c => on(c.channel_id) && (view.show === 'need' ? !c.reply && !c.hidden : view.show === 'done' ? c.reply && !c.hidden : c.hidden)), hidden = data.rows.some(c => c.hidden && on(c.channel_id));
   page.innerHTML = h`<section>${head('Comments', about())}<div class="tools">${group('Replies', 'show', [['need', 'Need a reply'], ['done', 'Replied'], ...(hidden ? [['hidden', 'Hidden']] : [])])}</div>
-  ${rows.length ? h`<ul style="border-top:1px solid var(--rule)">${rows.slice(0, 200).map(c => h`<li class="com" data-area><div><p class="s m"><b style="color:var(--ink)">${c.author}</b>, ${ago(c.at)}</p><p class="said">${c.text}</p>${c.reply && h`<p class="m" style="margin-top:12px;padding-left:20px">You replied: <span style="color:var(--ink)">${c.reply}</span></p>`}
+  ${rows.length ? h`<ul>${rows.slice(0, 200).map(c => h`<li class="com" data-area><div><p class="s m"><b style="color:var(--ink)">${c.author}</b>, ${ago(c.at)}</p><p class="said">${c.text}</p>${c.reply && h`<p class="m" style="margin-top:12px;padding-left:20px">You replied: <span style="color:var(--ink)">${c.reply}</span></p>`}
   ${view.writing === c.id ? h`<div data-form style="margin-top:14px;max-width:640px"><label class="lab" for="reply">Reply as ${c.channel}</label><textarea id="reply" rows="3"></textarea><div class="row" style="margin-top:10px"><button class="main" data-act="reply" data-id="${c.id}">Send reply</button><button data-act="write" data-id="">Cancel</button></div></div>`
     : h`<div class="row" style="margin-top:12px">${c.hidden ? h`<button data-act="hide" data-id="${c.id}" data-to="show">Show it again</button>` : h`${!c.reply && h`<button data-act="write" data-id="${c.id}">Reply</button>`}<button data-act="hide" data-id="${c.id}" data-to="hide">Hide from video</button>`}</div>`}<p class="e s" role="alert" data-note style="margin-top:8px"></p></div>
   <div>${c.video ? h`${thumb(c.video)}<div>${link('/videos/' + c.video.id, c.video.title, 'plain')}<div class="m">${dot(c.colour)}${c.channel}</div></div>` : h`<div class="m">${dot(c.colour)}${c.channel}</div>`}</div></li>`)}</ul>` : h`<p>${view.show === 'need' ? 'No comments need a reply.' : 'No comments here yet.'}</p>`}</section>`;
@@ -494,9 +545,12 @@ ACTS.remove = async (b, d) => {
 };
 
 // ---- ideas, research, results and playbook: the work that comes before and after a video
-const SEL = new Html(' selected'), option = (v, t, on) => h`<option value="${v}"${on ? SEL : ''}>${t}</option>`;
-const forOne = path => chosen() || app.channels.length === 1 ? `${path}?channel=${encodeURIComponent((chosen() || app.channels[0]).id)}` : null;
-const chooseOne = (title, why) => h`<section>${head(title, about())}<p class="wide">${why}</p><div class="row" style="margin-top:16px">${app.channels.filter(c => on(c.id)).map(c => h`<button data-act="pick" data-v="${c.id}">${dot(c.colour)}${short(c)}${both() && ', ' + site(c)}</button>`)}</div></section>`;
+// Some pages are about one channel. With "All channels" they start on the biggest one, and the others are one press away.
+const forOne = path => {
+  const asked = new URLSearchParams(location.search).get('channel'), some = app.channels.filter(c => on(c.id)).sort((a, b) => (b.views28 || 0) - (a.views28 || 0));
+  return `${path}?channel=${encodeURIComponent((chosen() || some.find(c => c.id === asked) || some[0]).id)}`;
+};
+const oneOf = () => { const some = app.channels.filter(c => on(c.id)); return some.length > 1 && h`<div class="group" role="group" aria-label="Channel" style="margin-bottom:18px">${some.map(c => h`<button data-act="pick" data-v="${c.id}" aria-pressed="${String(c.id === data.channel)}">${dot(c.colour)}${short(c)}${both() && ', ' + site(c)}</button>`)}</div>`; };
 // Desk prepares the request. The user gives it to Claude, and Claude saves the answer back into Desk.
 const claude = (title, text, ask) => h`<section class="box"><h2>${title}</h2><p class="s m" style="margin-top:4px">${text}</p><p class="code">${ask}</p><div class="row"><button data-act="copy" data-v="${ask}">Copy</button>${!app.demo && h`<a class="s" href="claude-cli://open?q=${encodeURIComponent(ask)}">Open in terminal</a>`}</div><p class="s m" style="margin-top:8px">Paste it into Claude Code on this computer. What it saves appears here.</p></section>`;
 const WHO = {you: 'You', claude: 'Claude', desk: 'Desk', suggestion: 'A suggestion you accepted'};
@@ -561,11 +615,10 @@ ACTS.stage = (b, d) => doing(b, 'Saving…', () => saveIdea({...view.typed(), st
 
 // ---- research
 function drawResearch() {
-  if (!data) return page.innerHTML = chooseOne('Research', 'Choose a channel first. Each channel follows its own list of others.');
   const d = data, r = d.rules, kept = [$('#who')?.value, $('#topic')?.value], topics = (r.topics || '').split(',').map(t => t.trim()).filter(Boolean);
   const find = v => h`<li class="find"><div>${thumb(v)}<div><a class="plain two" href="${v.link}" target="_blank" rel="noopener">${v.title}</a><p class="s m">${v.creator}${v.subs != null && `, ${n(v.subs)} ${v.site === 'instagram' ? 'followers' : 'subscribers'}`}. ${ago(v.published)}${v.seconds ? ', ' + clock(v.seconds) : ''}${v.via && `. Found by searching “${v.via}”`}</p></div></div>
   <div class="nums"><div><b>${times(v.times)}</b><span class="s m">their usual${!v.sure && ', rough'}</span></div><div><b>${n(v.views)}</b><span class="s m">views, usual ${n(v.usual)}</span></div></div><div class="row">${v.state === 'saved' ? h`<span class="s m">Saved as an idea</span>` : h`<button data-act="find" data-v="${v.video}" data-to="save">Save as idea</button>`}<button class="link" data-act="find" data-v="${v.video}" data-to="hide">Hide</button></div></li>`;
-  page.innerHTML = h`<section>${head('Research', about())}<p class="wide">Videos that did far better than their own creator usually does. That points to a strong subject or opening, not only to a big channel.</p><p class="s m" style="margin-top:6px">Showing ${times(r.times)} or more, from the last ${plural(r.days, 'day')}. ${link('/playbook', 'Change this in the playbook')}</p></section>
+  page.innerHTML = h`<section>${head('Research')}${oneOf()}<p class="wide">Videos that did far better than their own creator usually does. That points to a strong subject or opening, not only to a big channel.</p><p class="s m" style="margin-top:6px">Showing ${times(r.times)} or more, from the last ${plural(r.days, 'day')}. ${link('/playbook', 'Change this in the playbook')}</p></section>
   <div class="cols"><section data-area><h2>What is working</h2><p class="e s" role="alert" data-note></p>${d.rows.length ? h`<ul class="list">${d.rows.map(find)}</ul>` : h`<p class="m" style="margin-top:8px">${d.rivals.length ? d.checked ? 'Nothing beat the limit right now. Follow more channels, or lower the limit in the playbook.' : 'Not checked yet.' : 'Follow a few channels on your subject to begin. Small ones that grow fast teach more than famous ones.'}</p>`}
   <p class="s m" style="margin-top:16px;max-width:70ch">“Their usual” is the middle of a creator's other recent videos of the same kind. It is Desk's own estimate and does not come from YouTube or Instagram. Numbers of other channels are deleted after 30 days.</p></section>
   <div class="stack"><section data-area data-form><h2>Channels you follow here</h2><form id="follow" style="margin-top:10px"><label class="lab" for="who">@handle or link</label><div class="row" style="flex-wrap:nowrap"><input id="who" type="text" autocomplete="off" spellcheck="false"><button data-act="follow">Follow</button></div></form><p class="e s" role="alert" data-note style="margin-top:8px"></p>
@@ -587,11 +640,13 @@ ACTS.find = (b, d) => doing(b, 'Saving…', async () => { await api('/api/finds/
 // ---- results
 function drawResults() {
   const level = (p, f) => p ? h`${f(p.value)}<div class="s m">${p.level === 'strong' ? 'strong' : p.level === 'weak' ? 'weak' : p.usual != null ? 'usual' : ''}</div>` : '–', share = x => one(x) + '%';
-  const rows = data.rows;
+  const rows = data.rows, calm = rows.filter(v => v.verdict === 'usual'), loud = rows.filter(v => v.verdict !== 'usual');
+  view.all ??= '';
+  const row = v => h`<li>${thumb(v)}<div><a class="plain" href="/videos/${v.id}">${v.title}</a><p class="s m">${dot(v.colour)}${v.channel}, after ${v.window}</p></div><div><b>${v.says}</b><p class="m">${v.next}</p></div><strong>${times(v.times)}<span class="s m">your usual</span></strong></li>`;
   page.innerHTML = h`<section>${head('Results', about())}<p class="wide">Each video is checked after 48 hours and again after 7 days, against your own usual. For Shorts, people who swiped past at once are not counted.</p></section>
   ${suggestionList(data.suggestions)}
-  <section><h2>Checked</h2>${rows.length ? h`<table class="vids" style="margin-top:10px"><thead><tr><th scope="col">Video</th><th scope="col">What it says</th><th scope="col" class="n">Reach</th><th scope="col" class="n x2">Opening</th><th scope="col" class="n x3">Middle</th><th scope="col" class="n x1">Followers per 1,000</th></tr></thead><tbody>${rows.map(v => h`<tr data-go="/videos/${v.id}"><th scope="row"><div class="vid">${thumb(v)}<div><a class="plain cut" href="/videos/${v.id}" title="${v.title}">${v.title}</a><div class="s m cut">${dot(v.colour)}${v.channel}, after ${v.window}</div></div></div></th><td class="says"><b>${v.says}</b><div class="s m">${v.next}</div></td><td class="n">${times(v.times)}</td><td class="n x2">${level(v.hook, v.format === 'L' ? share : pct)}</td><td class="n x3">${level(v.middle, v.format === 'R' ? secs : pct)}</td><td class="n x1">${level(v.fans, one)}</td></tr>`)}</tbody></table>
-  <dl class="terms" style="margin-top:24px">${[['Reach', 'Views at that age next to your usual video. 2× means twice as many.'], ['Opening', 'How many stayed past the first moment. For long videos, how many clicked.'], ['Middle', 'How much of the video people watched. For Reels, how many seconds.'], ['Strong or weak', 'At least a tenth above or below your own usual.']].map(([a, b]) => h`<div><dt>${a}</dt><dd>${b}</dd></div>`)}</dl>` : h`<p class="m" style="margin-top:8px">Nothing to compare yet. Desk needs at least 3 other videos of the same kind, and its numbers at the same age.</p>`}</section>
+  <section>${!rows.length ? h`<p class="m" style="margin-top:8px">Nothing to compare yet. Desk needs at least 3 other videos of the same kind, and its numbers at the same age.</p>` : h`<div class="tools"><h2>Checked</h2><span class="gap"></span>${group('Show as', 'all', [['', 'What to do'], ['1', 'All numbers']])}</div>${view.all ? h`<table class="vids" style="margin-top:10px"><thead><tr><th scope="col">Video</th><th scope="col">What it says</th><th scope="col" class="n">Reach</th><th scope="col" class="n x2">Opening</th><th scope="col" class="n x3">Middle</th><th scope="col" class="n x1">Followers per 1,000</th></tr></thead><tbody>${rows.map(v => h`<tr data-go="/videos/${v.id}"><th scope="row"><div class="vid">${thumb(v)}<div><a class="plain cut" href="/videos/${v.id}" title="${v.title}">${v.title}</a><div class="s m cut">${dot(v.colour)}${v.channel}, after ${v.window}</div></div></div></th><td class="says"><b>${v.says}</b><div class="s m">${v.next}</div></td><td class="n">${times(v.times)}</td><td class="n x2">${level(v.hook, v.format === 'L' ? share : pct)}</td><td class="n x3">${level(v.middle, v.format === 'R' ? secs : pct)}</td><td class="n x1">${level(v.fans, one)}</td></tr>`)}</tbody></table>
+  <dl class="terms" style="margin-top:24px">${[['Reach', 'Views at that age next to your usual video. 2× means twice as many.'], ['Opening', 'How many stayed past the first moment. For long videos, how many clicked.'], ['Middle', 'How much of the video people watched. For Reels, how many seconds.'], ['Strong or weak', 'At least a tenth above or below your own usual.']].map(([a, b]) => h`<div><dt>${a}</dt><dd>${b}</dd></div>`)}</dl>` : h`${loud.length ? h`<ul class="says-list">${loud.map(row)}</ul>` : h`<p class="m">Nothing stands out yet.</p>`}${calm.length > 0 && h`<details style="margin-top:20px"><summary>${plural(calm.length, 'video')} did about as usual</summary><ul class="says-list">${calm.map(row)}</ul></details>`}`}`}</section>
   ${data.waiting.length > 0 && h`<section><h2>Waiting for their first check</h2><ul class="list">${data.waiting.map(v => { const t = new Date(v.ready); return h`<li><a class="plain" href="/videos/${v.id}">${v.title}</a><div class="s m">${dot(v.colour)}${v.channel}, ${t > new Date() ? 'about ' + near(t).replace(/^To/, 'to') : 'when the numbers are complete'}</div></li>`; })}</ul></section>`}
   ${data.ask ? claude('Ask Claude what to learn', 'It compares your strong and weak videos and suggests changes to your playbook.', data.ask) : h`<p class="m">Choose one channel to ask Claude what to learn from it.</p>`}`;
 }
@@ -627,9 +682,8 @@ ACTS.part = async (b, d) => {
   } catch (e) { tell(e.message); }
 };
 function drawPlaybook() {
-  if (!data) return page.innerHTML = chooseOne('Playbook', 'Choose a channel first. Each channel has its own playbook, and YouTube and Instagram are kept apart.');
   const d = data, p = d.playbook, rules = ['goal', 'times', 'days', 'formats', 'topics'], tall = {structure: 9, lessons: 6, voice: 5, hooks: 4}; view.work = true;
-  page.innerHTML = h`<section>${head('Playbook', about())}<p class="wide">How this channel makes videos. Claude follows it for every idea and script, and it improves as results come in.</p></section>
+  page.innerHTML = h`<section>${head('Playbook')}${oneOf()}<p class="wide">How this channel makes videos. Claude follows it for every idea and script, and it improves as results come in.</p></section>
   ${suggestionList(d.suggestions)}
   ${d.empty && h`<section data-area><h2>It is empty. How do you want to start?</h2><p class="wide m" style="margin-top:4px">The best start is to let Claude draft it from your own videos, with the request on this page. You can also start from a plain outline${d.others.length > 0 && ', or from another channel'}.</p><div class="row" style="margin-top:14px"><button data-act="basics">Fill in a plain outline</button>${d.others.length > 0 && h`<select id="from" aria-label="Copy from" style="width:auto">${d.others.map(o => option(o.id, o.title))}</select><button data-act="copybook">Copy this one</button>`}</div><p class="e s" role="alert" data-note></p></section>`}
   <div class="cols"><section class="f" data-area data-form><div class="form" style="margin-top:0">${d.fields.map(f => h`<div>${partLabel(f.key, f.name)}<p class="s m"style="margin-bottom:6px">${f.help}</p><textarea id="p-${f.key}" rows="${tall[f.key] || 3}">${p[f.key]}</textarea></div>`)}

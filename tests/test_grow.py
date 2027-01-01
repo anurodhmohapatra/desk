@@ -225,6 +225,23 @@ def test_what_results_say(app):
     assert app.get(f"/api/ideas/{iid}")["result"]["verdict"] == "winner"
 
 
+def test_home_says_what_to_do_next(app):
+    snapshots(A, [("weakhook000", 40, 900, 30, 70, 5), ("winner00000", 40, 4000, 60, 70, 20)] + [(f"usual{i:06d}", 40, 1000, 60, 70, 5) for i in range(5)])
+    d = app.get("/api/home?channel=" + A)
+    assert [v["id"] for v in d["steps"]][0] == "winner00000" and "usual" not in {v["verdict"] for v in d["steps"]}
+    assert d["stages"] == {"idea": 0, "script": 0, "ready": 0} and d["suggestions"] == {"count": 0, "channel": None}
+    work.add_idea(A, {"title": "again", "link": "https://www.youtube.com/watch?v=winner00000"})  # taken up, so the next one shows
+    work.suggest(A, "length", "Aim for 30 seconds.", "They did better.", [], who="desk")
+    d = app.get("/api/home?channel=" + A)
+    assert "winner00000" not in [v["id"] for v in d["steps"]] and d["stages"]["idea"] == 1 and d["suggestions"] == {"count": 1, "channel": A}
+    need = [c for c in app.get("/api/comments")["rows"] if not c["reply"] and not c["hidden"] and c["channel_id"] == A]
+    assert d["comments"]["count"] == len(need) and (not need or d["comments"]["last"]["text"] == need[0]["text"])
+    db.run("DELETE FROM comments WHERE channel=?", A)
+    assert app.get("/api/home?channel=" + A)["comments"] == {"count": 0, "last": None, "replied": False}  # no comments is not the same as all answered
+    other = app.get("/api/home?channel=" + B)
+    assert other["suggestions"]["count"] == 0 and other["stages"]["idea"] == 0
+
+
 def test_desk_suggests_a_length_only_when_it_is_clear(app):
     snapshots(A, [(f"longer{i:05d}", 58, 500, 60, 70, 2) for i in range(5)] + [(f"shorter{i:04d}", 30, 2500, 60, 70, 9) for i in range(5)])
     learn.tidy()

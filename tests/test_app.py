@@ -68,7 +68,7 @@ def test_window_code_works_once(app):
 
 
 def test_pages_and_files(app):
-    for path in ("/", "/schedule", "/videos", "/videos/short000002", "/upload", "/comments", "/setup", "/setup/channels"):
+    for path in ("/", "/numbers", "/schedule", "/videos", "/videos/short000002", "/upload", "/comments", "/setup", "/setup/channels"):
         r = app.web.get(app.base + path)
         assert r.status_code == 200 and "app.js" in r.text and "script-src 'self'" in r.headers["Content-Security-Policy"]
     for name in ("app.js", "style.css", "theme.js", "icon.png"):

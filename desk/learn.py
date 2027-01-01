@@ -120,6 +120,30 @@ def results(pick=""):
     return {"rows": done, "waiting": waiting}
 
 
+def steps(rows):
+    """What to make next, for the home screen: videos that worked first, then ones with a clear thing to fix. Newest first."""
+    links = [i["link"] for i in db.rows("SELECT link FROM ideas WHERE coalesce(link, '')<>''")]
+    new = [v for v in rows if stats.hours(v["published"], db.now()) < 30 * 24 and not any(v["id"] in x or x == v["link"] for x in links)]
+    return [v for v in new if v["verdict"] == "winner"][:5] + [v for v in new if v["verdict"] in ("few", "hook", "middle", "both", "topic")][:5]
+
+
+def home(pick=""):
+    """The overview, and the next thing to do in each part of Desk."""
+    o, rows = stats.overview(pick), results(pick)["rows"]
+    ids = {c["id"] for c in o["channels"]}
+    ideas = [i for i in db.rows("SELECT channel, stage FROM ideas WHERE stage IN ('idea','script','ready')") if i["channel"] in ids]
+    asked = [s["channel"] for s in db.rows("SELECT channel FROM suggestions WHERE state='open' ORDER BY id DESC") if s["channel"] in ids]
+    open_ = [c for c in db.rows("SELECT * FROM comments WHERE coalesce(reply, '')='' AND NOT coalesce(hidden, 0) ORDER BY at DESC") if c["channel"] in ids]
+    replied = any(c["channel"] in ids for c in db.rows("SELECT DISTINCT channel FROM comments WHERE coalesce(reply, '')<>'' AND NOT coalesce(hidden, 0)"))
+    last = open_ and {k: open_[0][k] for k in ("text", "author", "at")}
+    if last:
+        v = db.one("SELECT title FROM videos WHERE id=?", open_[0]["video"])
+        last["video"] = v and stats.short_title(v["title"])
+    return {**o, "steps": steps(rows), "stages": {s: sum(i["stage"] == s for i in ideas) for s in ("idea", "script", "ready")},
+            "suggestions": {"count": len(asked), "channel": asked[0] if asked else None},
+            "comments": {"count": len(open_), "last": last or None, "replied": replied}, "checked": rows[0] if rows else None}
+
+
 def lengths(channel, r=None):
     """Do shorter or longer videos do better here? Only said when the difference is large and there are enough videos."""
     r, groups = r or Results(channel), {}

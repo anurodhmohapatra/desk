@@ -108,12 +108,12 @@ Desk opens in a normal browser tab. It stops by itself 30 minutes after you clos
 old address stops working too, so open Desk from its icon and not from a bookmark.
 
 **Want a separate window?** With Chrome or Edge, Desk can open in a window of its own, without tabs or an address bar. In the
-sidebar, press "Add or remove channels", then under "Open Desk in" choose "Separate window". The icon and `desk open`
+settings menu, top right, press "Add or remove channels", then under "Open Desk in" choose "Separate window". The icon and `desk open`
 follow your choice from the next time. Choose "Browser tab" there to go back. Without Chrome or Edge, you always get a tab.
 
 To pick only for one time, use `desk open --window` or `desk open --tab`.
 
-When there is a newer Desk, "Backup and health" in the sidebar has a button for it. To do it yourself, run `uv tool upgrade desk`, then `desk install` again (with `--no-daily` if you left the morning sync out).
+When there is a newer Desk, "Backup and health" in the settings menu has a button for it. To do it yourself, run `uv tool upgrade desk`, then `desk install` again (with `--no-daily` if you left the morning sync out).
 
 ## Setup, also known as the price
 
@@ -162,7 +162,7 @@ Every save of a playbook, idea or script is kept, so you can always go back.
 
 ## Backup
 
-Open "Backup and health" in the sidebar and press "Turn on backup". Desk makes a private repository called `desk-backup` in your own
+Open "Backup and health" in the settings menu and press "Turn on backup". Desk makes a private repository called `desk-backup` in your own
 GitHub account and saves one file there each day, for the last 30 days. If you use GitHub's `gh` program, there is nothing to type.
 Otherwise Desk shows you how to make a token.
 

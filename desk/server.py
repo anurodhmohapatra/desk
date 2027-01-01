@@ -20,7 +20,7 @@ from . import DeskError, __version__, actions, backup, brief, db, google, health
 
 IDLE = float(os.environ.get("DESK_IDLE", 30 * 60))  # stop after this many quiet seconds
 HOUR = 3600
-PAGES = re.compile(r"/(schedule|videos(/(?:[\w-]{11}|\d{12,25}))?|upload|comments|ideas(/\d{1,9})?|research|results|playbook|setup(/channels|/instagram|/health)?)?")
+PAGES = re.compile(r"/(numbers|schedule|videos(/(?:[\w-]{11}|\d{12,25}))?|upload|comments|ideas(/\d{1,9})?|research|results|playbook|setup(/channels|/instagram|/health)?)?")
 KINDS = {"video": 256 * 1024 ** 3, "thumbnail": 50 * 1024 ** 2, "subtitle": 20 * 1024 ** 2}  # YouTube's own limits
 SECURE = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; "
@@ -293,6 +293,11 @@ def state(h):
 @route("GET", "/api/overview")
 def overview(h):
     return stats.overview(h.query.get("channel", ""))
+
+
+@route("GET", "/api/home")
+def home(h):
+    return learn.home(h.query.get("channel", ""))
 
 
 @route("GET", "/api/schedule")

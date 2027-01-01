@@ -35,11 +35,11 @@ def shoot():
     def all_of(dark, pages):
         path = requests.post(base + "/api/launch", headers={"X-Desk-Key": desk.key, "X-Desk": "1"}, timeout=5).json()["path"]
         for i, (address, name, height) in enumerate(pages):
-            chrome(path if not i else address, name, height, dark)  # the one-time link opens the overview and signs the window in
+            chrome(path if not i else address, name, height, dark)  # the one-time link opens the home screen and signs the window in
 
-    pages = [("/", "overview", 1130), ("/videos/demo0000002", "video", 1180), ("/schedule", "schedule", 800),
+    pages = [("/", "overview", 830), ("/videos/demo0000002", "video", 1180), ("/schedule", "schedule", 800),
              ("/videos", "videos", 900), ("/comments", "comments", 800), ("/upload", "upload", 900)]
-    jobs = [threading.Thread(target=all_of, args=a) for a in ((False, pages), (True, [("/", "overview-dark", 1130)]))]
+    jobs = [threading.Thread(target=all_of, args=a) for a in ((False, pages), (True, [("/", "overview-dark", 830)]))]
     [j.start() for j in jobs]
     [j.join() for j in jobs]
 
