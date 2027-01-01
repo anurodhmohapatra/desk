@@ -6,7 +6,7 @@ import sys
 from datetime import datetime
 from pathlib import Path
 
-from . import DeskError, __version__, actions, db, stats, sync
+from . import DeskError, __version__, actions, backup, brief, db, health, learn, research, stats, sync, work
 
 
 def clock(s):
@@ -38,12 +38,12 @@ def show(args, data, text):
         text(data)
 
 
-def ask(args, lines):
+def ask(args, lines, no="Nothing was sent."):
     """The safety stop for every change."""
     print("\n".join(lines))
     if args.yes:
         return True
-    print("\nNothing was sent. Run the same command with --yes to do it.")
+    print(f"\n{no} Run the same command with --yes to do it.")
     return False
 
 
@@ -149,15 +149,158 @@ def do_query(a):
 
 
 def do_sync(a):
-    result = sync.sync(a.quick)
+    result = health.full_sync(a.quick)
     if result is None:
         print("A sync is already running.")
         return
     if not a.quiet or any(result.values()):
         for title, notes in result.items():
             print(f"{datetime.now():%Y-%m-%d %H:%M} {title}: {'; '.join(notes) or 'up to date'}")
-    if any(result.values()):
+    trouble = db.setting("trouble") or {}
+    for name, text in trouble.items():
+        print(f"{datetime.now():%Y-%m-%d %H:%M} {name}: {text}")
+    if any(result.values()) or trouble:
         sys.exit(1)
+
+
+# ---- the user's own work. It stays in Desk, and every version is kept
+
+def of(a):
+    return actions.channel_of(a.channel)
+
+
+def read_text(path):
+    return Path(path).expanduser().read_text(encoding="utf-8") if path else None
+
+
+def do_playbook(a):
+    c = of(a)
+
+    def text(d):
+        for k, name, _ in work.FIELDS:
+            print(f"{name} [{k}]\n  " + (d[k].replace("\n", "\n  ") or "-"))
+        print("Research rules\n  " + ", ".join(f"{k}: {d[k] or '-'}" for k in work.RULES))
+    show(a, work.playbook(c["id"]), text)
+
+
+def do_playbook_save(a):
+    c = of(a)
+    try:
+        new = work._clean(json.loads(read_text(a.file)))
+    except ValueError:
+        raise DeskError("That file is not JSON. It should look like {\"niche\": \"...\", \"voice\": \"...\"}") from None
+    old = work.playbook(c["id"])
+    change = {k: v for k, v in new.items() if old[k] != v}
+    if not change:
+        print("The playbook says this already.")
+        return
+    lines, shared = [f"Channel: {c['title']}"], work.links(c["id"])
+    for o in shared["with"]:
+        both = [work.NAMES.get(k, k) for k in change if o["id"] in shared["shared"].get(k, [])]
+        lines += [f"Also changes {o['title']}, which shares: {', '.join(both)}"] if both else []
+    for k, v in change.items():
+        lines += [f"{work.NAMES.get(k, k)}:"] + [f"  {sign} {line}" for sign, line in work._lines(str(old[k]), str(v)) if sign != " "]
+    if ask(a, lines, "Nothing was saved."):
+        work.save_playbook(c["id"], change, "claude")
+        print("Saved in Desk. The version before it is in the playbook's history.")
+
+
+def do_ideas(a):
+    want = of(a)["id"] if a.channel else None
+    names = {c["id"]: c["title"] for c in db.rows("SELECT id, title FROM channels")}
+    rows = [{**i, "channel_title": names[i["channel"]]} for i in db.rows("SELECT * FROM ideas WHERE stage<>'dropped' ORDER BY updated DESC")
+            if i["channel"] in names and want in (None, i["channel"])]
+    show(a, rows, lambda d: table(d, [("No.", lambda r: r["id"]), ("Stage", lambda r: dict(work.STAGES)[r["stage"]]),
+                                      ("Channel", lambda r: r["channel_title"]), ("Idea", lambda r: r["title"])]))
+
+
+def do_idea(a):
+    def text(i):
+        print(f"{i['title']}\n{dict(work.STAGES).get(i['stage'], 'Put away')}, {actions.channel_of(i['channel'])['title']}")
+        for k in ("note", "link", "script", "caption", "video"):
+            if i[k]:
+                print(f"\n{k.capitalize()}\n{i[k]}")
+    show(a, work.idea(a.idea), text)
+
+
+def do_idea_add(a):
+    iid = work.add_idea(of(a)["id"], {"title": a.title, "note": a.note or "", "link": a.link or ""}, "claude")
+    print(f"Saved in Desk as idea {iid}.")
+
+
+def do_idea_save(a):
+    fields = {"title": a.title, "stage": a.stage, "note": a.note, "link": a.link, "video": a.video,
+              "script": read_text(a.script_file), "caption": read_text(a.caption_file)}
+    fields = {k: v for k, v in fields.items() if v is not None}
+    if not fields:
+        raise DeskError("Say what to save, such as --script-file FILE")
+    work.save_idea(a.idea, fields, "claude")
+    print(f"Saved in idea {a.idea}. The version before it is in its history.")
+
+
+def do_suggest(a):
+    work.suggest(of(a)["id"], a.field, a.text, a.why, a.videos or [], a.instead or "")
+    print("Waiting for an answer in Desk, on the Playbook page. Nothing was changed yet.")
+
+
+def do_brief(a):
+    print(brief.make(a.kind, a.target))
+
+
+def do_rivals(a):
+    show(a, db.rows("SELECT id, site, title, handle, subs, checked, note FROM rivals WHERE channel=? ORDER BY title", of(a)["id"]), lambda d: table(d, [
+        ("No.", lambda r: r["id"]), ("Site", lambda r: r["site"]), ("Channel", lambda r: r["title"]), ("Handle", lambda r: r["handle"] or "-"),
+        ("Followers", lambda r: num(r["subs"])), ("Note", lambda r: r["note"] or "")]))
+
+
+def do_follow(a):
+    for who in a.who:
+        research.add_rival(of(a)["id"], who)
+        print(f"Following {who}.")
+
+
+def do_unfollow(a):
+    research.remove_rival(a.number)
+    print("Not followed any more.")
+
+
+def do_research(a):
+    c = of(a)
+    if a.search:
+        research.search(c["id"], a.search)
+    elif a.check:
+        research.check(c["id"])
+    show(a, research.finds(c["id"]), lambda d: table(d, [
+        ("Times usual", lambda r: f"{r['times']:.1f}x" + ("" if r["sure"] else "?")), ("Views", lambda r: num(r["views"])), ("Creator", lambda r: r["creator"]),
+        ("Published", lambda r: r["published"][:10]), ("Title", lambda r: r["title"][:70]), ("Link", lambda r: r["link"] or "-")]))
+
+
+def do_results(a):
+    d = learn.results(of(a)["id"] if a.channel else "")
+    show(a, d, lambda d: table(d["rows"], [("ID", lambda r: r["id"]), ("After", lambda r: r["window"]), ("Times usual", lambda r: f"{r['times']:.1f}x"),
+                                           ("Result", lambda r: r["says"]), ("Title", lambda r: r["title"][:60])]))
+
+
+def do_backup(a):
+    if a.days:
+        return table(backup.days(), [("Day", lambda r: r["day"]), ("Size", lambda r: f"{(r['size'] or 0) / 1e6:.1f} MB")])
+    if a.restore:
+        if ask(a, [f"Backup:  {a.restore}", "Replaces everything in Desk on this computer. What is there now is kept once, as: --restore before"],
+               "Nothing was changed."):
+            backup.restore(a.restore)
+            print("Done. Open Desk and sign in again to any channel that asks for it.")
+        return
+    print(f"Saved on GitHub, {backup.now()['size'] / 1e6:.1f} MB.")
+
+
+def do_doctor(a):
+    d = health.checks()
+    show(a, d, lambda d: table(d["checks"], [("", lambda r: "ok" if r["ok"] else "LOOK"), ("What", lambda r: r["name"]), ("", lambda r: r["text"])]))
+
+
+def do_update(a):
+    print(health.update() or "Desk is up to date.")
+    print("If Desk is open, close it and open it again from its icon.")
 
 
 # ---- changing
@@ -174,7 +317,7 @@ def do_upload(a):
                "tags": [t.strip() for t in (a.tags or "").split(",") if t.strip()],
                "thumbnail": str(Path(a.thumbnail).expanduser().resolve()) if a.thumbnail else None, "subtitles": subs,
                "when": "time" if a.at else "now" if a.now else "private", "at": a.at, "kids": a.kids and a.kids == "yes",
-               "ai": a.ai, "again": a.again}
+               "ai": a.ai, "again": a.again, "idea": a.idea}
     p = actions.plan(details)
     d = p["details"]
     out = {"now": "PUBLIC AS SOON AS IT IS UPLOADED", "private": "Private"}.get(d["when"]) or f"Public on {local(d['at'])}"
@@ -303,6 +446,8 @@ def add_skill(folder):
         file.replace(old)
         lines.append(f"There was a different skill, kept as {old}")
     file.write_text(skill_text(), encoding="utf-8")
+    if folder == SKILLS:
+        db.save_setting("skill", health._hash(skill_text()))  # so that Desk can renew its own skill after an update
     return [f"The Claude skill, for every session: {file}"] + lines
 
 
@@ -384,6 +529,54 @@ def parser():
     add("uploads", do_uploads, "recent uploads and their state", read=True)
     add("query", do_query, "ask the database anything in SQL (it cannot change it)", read=True).add_argument("sql")
 
+    def channel(c, text="@handle, name or ID"):
+        c.add_argument("channel", help=text)
+        return c
+
+    c = add("brief", do_brief, "everything needed for one task: draft a playbook, find ideas, write a script, or learn from results")
+    c.add_argument("kind", choices=["playbook", "ideas", "script", "lessons"])
+    c.add_argument("target", help="the channel, or the number of the idea for a script")
+    channel(add("playbook", do_playbook, "a channel's playbook", read=True))
+    c = channel(add("playbook-save", do_playbook_save, "change fields of a playbook from a JSON file", change=True))
+    c.add_argument("file")
+    c = add("ideas", do_ideas, "ideas and how far they are", read=True)
+    c.add_argument("--channel")
+    add("idea", do_idea, "one idea with its script", read=True).add_argument("idea", type=int)
+    c = channel(add("idea-add", do_idea_add, "save a new idea in Desk"))
+    c.add_argument("--title", required=True)
+    c.add_argument("--note")
+    c.add_argument("--link", help="the video that showed it works")
+    c = add("idea-save", do_idea_save, "save a script or other details of an idea in Desk")
+    c.add_argument("idea", type=int)
+    for name in ("title", "note", "link"):
+        c.add_argument("--" + name)
+    c.add_argument("--script-file")
+    c.add_argument("--caption-file", help="the description, or the caption on Instagram")
+    c.add_argument("--stage", choices=[k for k, _ in work.STAGES])
+    c.add_argument("--video", help="ID or link of the finished video")
+    c = channel(add("suggest", do_suggest, "suggest a change to a playbook. The user accepts or dismisses it in Desk"))
+    c.add_argument("field", choices=list(work.NAMES))
+    c.add_argument("--text", required=True)
+    c.add_argument("--why", required=True)
+    c.add_argument("--instead", help="the line it replaces. Without this, it is added")
+    c.add_argument("--videos", nargs="*", help="IDs of the videos that show it")
+    channel(add("rivals", do_rivals, "the channels followed for research", read=True))
+    c = channel(add("follow", do_follow, "follow other channels for research"))
+    c.add_argument("who", nargs="+", help="@handle or link")
+    add("unfollow", do_unfollow, "stop following a channel").add_argument("number", type=int, help="its number in: desk rivals")
+    c = channel(add("research", do_research, "videos that beat their creator's usual views", read=True))
+    g = c.add_mutually_exclusive_group()
+    g.add_argument("--check", action="store_true", help="look at the followed channels now")
+    g.add_argument("--search", metavar="TOPIC", help="search YouTube for a topic. About 100 searches a day are allowed")
+    c = add("results", do_results, "what the results say after 48 hours and 7 days", read=True)
+    c.add_argument("--channel")
+    c = add("backup", do_backup, "save a backup on GitHub now", change=True)
+    g = c.add_mutually_exclusive_group()
+    g.add_argument("--days", action="store_true", help="list the backups")
+    g.add_argument("--restore", metavar="DAY", help="bring one back, such as 2027-01-03")
+    add("doctor", do_doctor, "check that everything still works", read=True)
+    add("update", do_update, "update Desk. Your own data is not touched")
+
     c = add("upload", do_upload, "upload a video to YouTube, or post a Reel on Instagram", change=True)
     c.add_argument("file")
     c.add_argument("--channel", required=True, help="@handle or name")
@@ -395,6 +588,7 @@ def parser():
     c.add_argument("--subtitles", action="append", metavar="FILE:LANGUAGE", help="can be given several times")
     c.add_argument("--kids", choices=["yes", "no"], help="is it made for kids. YouTube needs this")
     c.add_argument("--ai", action="store_true", help="it shows realistic scenes made or changed with AI")
+    c.add_argument("--idea", type=int, help="the number of the idea it was made from")
     c.add_argument("--again", action="store_true", help="upload it even though it was uploaded before")
     g = c.add_mutually_exclusive_group()
     g.add_argument("--at", help="go public at this local time, such as 2027-01-03T10:00")

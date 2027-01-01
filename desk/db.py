@@ -53,6 +53,24 @@ CREATE TABLE IF NOT EXISTS jobs(
   id INTEGER PRIMARY KEY, channel TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE, created TEXT, state TEXT,
   sent INTEGER DEFAULT 0, size INTEGER, hash TEXT, path TEXT, details TEXT, session TEXT, video TEXT, note TEXT,
   owner TEXT, beat TEXT);
+CREATE TABLE IF NOT EXISTS playbooks(channel TEXT PRIMARY KEY, updated TEXT, body TEXT);
+CREATE TABLE IF NOT EXISTS links(channel TEXT PRIMARY KEY, brand TEXT, shared TEXT);
+CREATE TABLE IF NOT EXISTS ideas(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL, created TEXT, updated TEXT, title TEXT, stage TEXT DEFAULT 'idea',
+  note TEXT, script TEXT, caption TEXT, link TEXT, video TEXT);
+CREATE TABLE IF NOT EXISTS history(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, kind TEXT, item TEXT, at TEXT, who TEXT, body TEXT);
+CREATE INDEX IF NOT EXISTS history_item ON history(kind, item, id);
+CREATE TABLE IF NOT EXISTS suggestions(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE, created TEXT, who TEXT,
+  field TEXT, text TEXT, instead TEXT, why TEXT, videos TEXT, state TEXT DEFAULT 'open');
+CREATE TABLE IF NOT EXISTS rivals(
+  id INTEGER PRIMARY KEY AUTOINCREMENT, channel TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE, site TEXT, ref TEXT,
+  title TEXT, handle TEXT, subs INTEGER, uploads TEXT, added TEXT, checked TEXT, note TEXT, UNIQUE(channel, site, ref));
+CREATE TABLE IF NOT EXISTS finds(
+  channel TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE, video TEXT, site TEXT, rival TEXT, creator TEXT, subs INTEGER,
+  title TEXT, thumb TEXT, link TEXT, published TEXT, format TEXT, seconds INTEGER, views INTEGER, likes INTEGER, comments INTEGER,
+  usual INTEGER, others INTEGER, times REAL, rank REAL, via TEXT, at TEXT, state TEXT DEFAULT 'new', PRIMARY KEY(channel, video));
 CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY, value TEXT);
 """
 # Columns that came later, for a database made by an older Desk.

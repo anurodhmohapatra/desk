@@ -7,7 +7,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
-from . import db, google, instagram, vault
+from . import backup, db, google, health, instagram, vault, work
 
 NOTE = "This is the demo, so nothing was changed. For your own channels, install Desk and run: desk open"
 stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -82,8 +82,9 @@ def fill():
             if age < 4:
                 continue
             days = int(age) - 2
+            weight = [math.exp(-d / 1.5) for d in range(days)]  # most views come early
             for d in range(days):
-                db.put(con, "video_days", {"video": vid, "day": str((out + timedelta(days=d)).date()), "views": int(views * .7 / days)})
+                db.put(con, "video_days", {"video": vid, "day": str((out + timedelta(days=d)).date()), "views": int(views * .9 * weight[d] / sum(weight))})
             good = min(1.25, .8 + views / 60000)
             db.put(con, "video_numbers", {"video": vid, "upto": str(upto), "views": int(views * .7), "engaged": int(views * .7 * .58 * good),
                 "minutes": views, "watched": (62 if short else 41) * good, "subs": views // 900, "likes": views // 40, "views28": views})
@@ -104,6 +105,37 @@ def fill():
         vault.save(cid, {"refresh": "demo", "scopes": sorted(google.SCOPES)})
 
 
+def fill_work():
+    """A playbook, ideas at every stage and other channels' good videos, so that no new screen is empty."""
+    now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    book = {"niche": "Small meals in under a minute, made with what is left in the kitchen.", "audience": "Students and tired people who can boil water.",
+            "language": "English voice, English text on screen.", "voice": "Warm, dry and short. “Trust me.” is allowed once a video.",
+            "avoid": "No “hey guys”. No expensive tools.", "hooks": "Start with the finished plate or with the mistake.",
+            "length": "40 to 60 seconds.", "titles": "Say the dish and the surprise.", "topics": "one pan dinner, leftover rice"}
+    work.save_playbook(KITCHEN, {**work.basics({"site": "youtube"}), **book})
+    work.save_playbook(KITCHEN, {"avoid": "No “hey guys”. No expensive tools. No washing up jokes."}, "claude")
+    for title, stage, video in (("Noodles from the packet, but better", "idea", ""), ("Why restaurant eggs taste different", "idea", ""), ("The five minute dal", "script", ""),
+                                ("Toast for people who hate mornings", "ready", ""), ("Why your rice sticks", "published", "demo0000001"),
+                                ("The 3 rupee chutney trick", "learned", "demo0000002")):
+        script = "" if stage == "idea" else "0:00  The pot boils over.\nThis is the only mistake you can make.\n\n0:04  Lentils go in.\nWash them twice. Not once.\n\n0:30  The spoon stands up.\nNow it is dinner."
+        work.add_idea(KITCHEN, {"title": title, "stage": stage, "video": video, "script": script, "note": "Seen in the comments." if stage == "idea" else ""})
+    work.add_idea(TRAINS, {"title": "The last steam train that still sells tickets", "stage": "script", "script": "Morning. Nobody on the platform but the driver."})
+    work.suggest(KITCHEN, "hooks", "Show the mistake in the first second, then say what it costs.", "The three videos that open on a mistake kept more people than "
+                 "usual and reached the most viewers.", ["demo0000001", "demo0000002", "demo0000003"])
+    with db.connect() as con:
+        for i, (name, subs) in enumerate((("Pan & Simple", 18400), ("Hostel Chef", 2300), ("Nani's Shortcuts", 91000))):
+            con.execute("INSERT INTO rivals(channel, site, ref, title, handle, subs, added, checked) VALUES(?,?,?,?,?,?,?,?)",
+                        (KITCHEN, "youtube", f"UCdemorival{i:013d}", name, "@demo", subs, stamp(now), stamp(now)))
+        for i, (title, who, subs, times, views, sign, colours) in enumerate((
+                ("The egg trick nobody told me", "Hostel Chef", 2300, 31.4, 412000, "🥚", "#F4D58D,#BC6C25"), ("Dinner for 20 rupees", "Pan & Simple", 18400, 8.2, 690000, "🍛", "#E0A458,#8F5400"),
+                ("Stop washing your mushrooms", "Nani's Shortcuts", 91000, 5.1, 1240000, "🍄", "#D8A7CA,#7B2D5B"), ("Rice, but it is cake", "Hostel Chef", 2300, 3.6, 47000, "🍰", "#8AABFF,#2454C7"))):
+            db.put(con, "finds", {"channel": KITCHEN, "video": f"demofind{i:03d}", "site": "youtube", "rival": "demo", "creator": who, "subs": subs, "title": title,
+                "thumb": picture(sign, colours, True), "link": "https://www.youtube.com/", "published": stamp(now - timedelta(days=i * 2 + 1)), "format": "S", "seconds": 35 + i * 6, "views": views,
+                "usual": int(views / times), "others": 30 if i else 7, "times": times, "rank": 100 - i, "via": "", "at": stamp(now), "state": "new"})
+    for name, value in (("researched", {KITCHEN: stamp(now)}), ("backup", {"owner": "demo", "name": "desk-backup", "id": 1, "last": stamp(now)})):
+        db.save_setting(name, value)
+
+
 def prepare(folder):
     """From here on, this program uses `folder`, keeps sign-ins in memory only and cannot reach Google or Instagram."""
     os.environ["DESK_HOME"] = str(folder)
@@ -111,7 +143,10 @@ def prepare(folder):
     vault.load, vault.save, vault.forget = kept.get, kept.__setitem__, lambda name: kept.pop(name, None)
     for site in (google, instagram):
         site.HOSTS.update(dict.fromkeys(site.HOSTS, "http://127.0.0.1:9/"))
+    backup.HOST = "http://127.0.0.1:9"
+    health.LATEST = "http://127.0.0.1:9/"
     fill()
+    fill_work()
 
 
 def run(window=False):

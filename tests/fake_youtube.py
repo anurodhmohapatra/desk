@@ -204,9 +204,23 @@ class Fake(BaseHTTPRequestHandler):
         body = json.loads(self.raw) if self.raw else {}
         if path == "channels":
             me = self.who("youtube.readonly", "youtube.force-ssl")
+            if "mine" not in q:  # other people's channels
+                want = [c for c in w.channels.values() if c["id"] in q.get("id", "").split(",") or c["snippet"]["customUrl"] == q.get("forHandle", "-").lower()]
+                return self.send(200, {"items": want} if want else {})
             return self.send(200, {"items": [w.channels[me]] if me else []})
+        if path == "search":
+            self.who("youtube.readonly", "youtube.force-ssl")
+            assert q["type"] == "video" and q["publishedAfter"]
+            hits = [v for v in w.videos.values() if q["q"].lower() in v["snippet"]["title"].lower() and v["status"]["privacyStatus"] == "public"]
+            return self.send(200, {"items": [{"id": {"videoId": v["id"]}, "snippet": {"channelId": v["channel"]}} for v in hits]})
         if path == "playlistItems":
             me = self.who("youtube.readonly")
+            if q["playlistId"] != "UU" + me[2:]:
+                owner = "UC" + q["playlistId"][2:]
+                found = [v["id"] for v in w.videos.values() if v["channel"] == owner and v["status"]["privacyStatus"] == "public"]
+                if not found:
+                    raise Refuse(404, "playlistNotFound")
+                return self.send(200, {"items": [{"contentDetails": {"videoId": i}} for i in found[:int(q["maxResults"])]]})
             ids = [v["id"] for v in w.videos.values() if v["channel"] == me and not v.get("unlisted_yet")]
             start = int(q.get("pageToken", 0))
             part = ids[start:start + 5]  # small pages, so paging is really used

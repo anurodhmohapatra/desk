@@ -19,7 +19,7 @@ class Refuse(Exception):
 
 class World:
     def __init__(self):
-        self.posts, self.comments, self.containers = {}, {}, {}
+        self.posts, self.comments, self.containers, self.others = {}, {}, {}, {}
         self.calls, self.faults, self.token, self.published = [], [], TOKEN, 0
         self.break_at, self.looks = None, 1  # where an upload breaks once, and how long the video is prepared
         self.full = 1  # how many bytes make the whole video
@@ -104,6 +104,12 @@ class Fake(BaseHTTPRequestHandler):
         q, post = self.q, self.command == "POST"
         if path == ["me", "assigned_instagram_accounts"]:
             return {"data": [{"id": ME, "username": "asli.insta"}]}
+        if path == [ME] and q["fields"].startswith("business_discovery"):
+            name = re.match(r"business_discovery\.username\(([\w.]+)\)", q["fields"])[1]
+            if name not in w.others:
+                raise Refuse(400, 110, "Invalid user id")
+            return {"business_discovery": {"id": "1784" + name, "username": name, "name": name.title(), "followers_count": 5000,
+                                           "media": {"data": w.others[name]}}}
         if path == [ME]:
             return {"id": ME, "username": "asli.insta", "name": "Asli Insta", "followers_count": 321}
         if path == [ME, "media"] and post:

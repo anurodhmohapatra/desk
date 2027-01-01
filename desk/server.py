@@ -16,11 +16,11 @@ from importlib.resources import files
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-from . import DeskError, __version__, actions, db, google, instagram, stats, sync
+from . import DeskError, __version__, actions, backup, brief, db, google, health, instagram, learn, research, stats, sync, work
 
 IDLE = float(os.environ.get("DESK_IDLE", 30 * 60))  # stop after this many quiet seconds
 HOUR = 3600
-PAGES = re.compile(r"/(schedule|videos(/(?:[\w-]{11}|\d{12,25}))?|upload|comments|setup(/channels|/instagram)?)?")
+PAGES = re.compile(r"/(schedule|videos(/(?:[\w-]{11}|\d{12,25}))?|upload|comments|ideas(/\d{1,9})?|research|results|playbook|setup(/channels|/instagram|/health)?)?")
 KINDS = {"video": 256 * 1024 ** 3, "thumbnail": 50 * 1024 ** 2, "subtitle": 20 * 1024 ** 2}  # YouTube's own limits
 SECURE = {
     "Content-Security-Policy": "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; "
@@ -86,7 +86,7 @@ class Desk(ThreadingHTTPServer):
                     self.begin(self.upload, j["id"])
             if not self.demo and time.monotonic() - fresh > HOUR:
                 fresh = time.monotonic()
-                self.begin(sync.sync, not due())
+                self.begin(health.full_sync, not due())
             planned = db.one("SELECT 1 AS x FROM jobs WHERE state='planned'")  # only a running Desk can post these
             if time.monotonic() - self.last > IDLE and not planned and not self.busy():
                 self.shutdown()
@@ -286,7 +286,8 @@ def state(h):
     return {"key": bool(db.setting("has_key")), "channels": chans, "synced": db.setting("synced"),
             "open_in": db.setting("open_in", "tab"),
             "syncing": sync.running(), "jobs": jobs, "signin": h.server.signin_note,
-            "demo": h.server.demo}
+            "demo": h.server.demo, "waiting": db.one("SELECT count(*) AS n FROM suggestions WHERE state='open'")["n"],
+            "trouble": bool(health.newer() or db.setting("trouble") or (db.setting("backup") or {}).get("problem"))}
 
 
 @route("GET", "/api/overview")
@@ -388,7 +389,7 @@ def start_sync(h):
     if not db.one("SELECT 1 AS x FROM channels"):
         raise DeskError("Add a channel first.", "nochannel")
     if not sync.running():
-        h.server.begin(sync.sync)
+        h.server.begin(health.full_sync)
 
 
 @route("PUT", r"/api/files/(video|thumbnail|subtitle)")
@@ -437,7 +438,7 @@ def from_screen(d):
     return {"channel": d.get("channel") or "", "title": d.get("title") or "", "description": d.get("description") or "",
             "tags": d.get("tags") or [], "when": d.get("when"), "at": d.get("at"), "kids": d.get("kids"),
             "ai": d.get("ai") is True, "again": d.get("again") is True, "video": own_file(d.get("video")),
-            "thumbnail": own_file(d.get("thumbnail")),
+            "thumbnail": own_file(d.get("thumbnail")), "idea": d["idea"] if type(d.get("idea")) is int else None,
             "subtitles": [{"file": own_file(s.get("file")) or "", "language": s.get("language")} for s in subs]}
 
 
@@ -511,6 +512,229 @@ def hide(h, cid, what):
     actions.hide(cid, what == "hide")
 
 
+# ---- the user's own work, research and results
+
+def one_channel(channel):
+    c = db.one("SELECT * FROM channels WHERE id=?", channel)
+    if not c:
+        raise DeskError("Choose a channel first.", "channel", 404)
+    return c
+
+
+def text_of(d, *names):
+    """Named texts from a request. Anything else in it is refused."""
+    if not all(isinstance(d.get(k) or "", str) for k in names):
+        raise DeskError("Desk could not read that request.", "json")
+    return [d.get(k) or "" for k in names]
+
+
+def seen(d):
+    return d["version"] if type(d.get("version")) is int else None
+
+
+@route("GET", "/api/playbook")
+def playbook(h):
+    c = one_channel(h.query.get("channel", ""))
+    others = [{"id": o["id"], "title": o["title"]} for o in db.rows("SELECT id, title FROM channels ORDER BY added") if
+              o["id"] != c["id"] and work.has_playbook(o["id"])]
+    return {"channel": c["id"], "title": c["title"], "site": c["site"], "fields": [{"key": k, "name": n, "help": t} for k, n, t in work.FIELDS],
+            "playbook": work.playbook(c["id"]), "empty": not work.has_playbook(c["id"]), "basics": work.basics(c),
+            "version": work.version("playbook", c["id"]), "suggestions": work.suggestions(c["id"]), "others": others, "links": work.links(c["id"]),
+            "ask": brief.ask("playbook", brief.name(c)), "lessons": brief.ask("lessons", brief.name(c))}
+
+
+@route("POST", r"/api/playbook/([\w-]+)")
+def save_playbook(h, channel):
+    d = h.json()
+    return {"version": work.save_playbook(one_channel(channel)["id"], d.get("fields"), seen=seen(d))}
+
+
+@route("POST", r"/api/playbook/([\w-]+)/copy")
+def copy_playbook(h, channel):
+    source, = text_of(h.json(), "from")
+    work.copy_playbook(one_channel(source)["id"], one_channel(channel)["id"])
+
+
+@route("POST", r"/api/suggestions/(\d+)/(accept|here|dismiss)")
+def decide(h, sid, what):
+    work.decide(int(sid), what != "dismiss", what == "here")
+
+
+@route("POST", r"/api/playbook/([\w-]+)/link")
+def link_playbook(h, channel):
+    other, = text_of(h.json(), "to")
+    work.link(one_channel(channel)["id"], one_channel(other)["id"])
+
+
+@route("POST", r"/api/playbook/([\w-]+)/unlink")
+def unlink_playbook(h, channel):
+    work.unlink(one_channel(channel)["id"])
+
+
+@route("POST", r"/api/playbook/([\w-]+)/part")
+def switch_part(h, channel):
+    d = h.json()
+    return {"version": work.switch(one_channel(channel)["id"], d.get("part"), d.get("shared") is True, d.get("text"), seen(d))}
+
+
+@route("GET", r"/api/history/(playbook|idea)/([\w-]+)")
+def history(h, kind, item):
+    return {"rows": work.history(kind, item)}
+
+
+@route("POST", r"/api/history/(\d+)/restore")
+def restore_version(h, hid):
+    return work.restore(int(hid))
+
+
+def idea_card(i, results):
+    return {**{k: i[k] for k in ("id", "channel", "title", "stage", "note", "link", "video", "updated", "created")}, "script": bool(i["script"]),
+            "result": results.get(i["video"])}
+
+
+@route("GET", "/api/ideas")
+def ideas(h):
+    work.link_uploads()
+    chans = [stats.channel_card(c) for c in db.rows("SELECT * FROM channels ORDER BY added, id")]
+    names = {c["id"]: brief.name(c) for c in chans}
+    results = {v["id"]: {k: v[k] for k in ("verdict", "says", "times", "window")} for v in learn.results()["rows"]}
+    return {"rows": [idea_card(i, results) for i in db.rows("SELECT * FROM ideas WHERE stage<>'dropped' ORDER BY updated DESC") if i["channel"] in names],
+            "dropped": [idea_card(i, {}) for i in db.rows("SELECT * FROM ideas WHERE stage='dropped' ORDER BY updated DESC LIMIT 50") if i["channel"] in names],
+            "stages": [{"key": k, "name": n} for k, n in work.STAGES], "ask": {c: brief.ask("ideas", n) for c, n in names.items()}}
+
+
+@route("POST", "/api/ideas")
+def add_idea(h):
+    d = h.json()
+    channel, title, note, link = text_of(d, "channel", "title", "note", "link")
+    return {"id": work.add_idea(one_channel(channel)["id"], {"title": title, "note": note, "link": link})}
+
+
+@route("GET", r"/api/ideas/(\d{1,9})")
+def one_idea(h, iid):
+    work.link_uploads()
+    i = work.idea(int(iid))
+    c = db.one("SELECT * FROM channels WHERE id=?", i["channel"])
+    if not c:
+        raise DeskError("This idea belongs to a channel that is not in Desk now. Connect the channel again to see it.", "idea", 404)
+    used = {r["video"] for r in db.rows("SELECT video FROM ideas WHERE channel=? AND id<>? AND stage<>'dropped'", c["id"], i["id"])}
+    result = next((v for v in learn.results(c["id"])["rows"] if v["id"] == i["video"]), None)
+    return {**i, "title_of": c["title"], "colour": c["colour"], "site": c["site"], "version": work.version("idea", iid),
+            "stages": [{"key": k, "name": n} for k, n in work.STAGES], "ask": brief.ask("script", i["id"]), "result": result,
+            "playbook": work.has_playbook(c["id"]),
+            "videos": [{"id": v["id"], "title": stats.short_title(v["title"])} for v in db.rows(
+                "SELECT id, title FROM videos WHERE channel=? ORDER BY published DESC LIMIT 40", c["id"]) if v["id"] not in used]}
+
+
+@route("POST", r"/api/ideas/(\d{1,9})")
+def save_idea(h, iid):
+    d = h.json()
+    if not isinstance(d.get("fields"), dict):
+        raise DeskError("Desk could not read that request.", "json")
+    return {"version": work.save_idea(int(iid), d["fields"], seen=seen(d))}
+
+
+@route("GET", "/api/research")
+def read_research(h):
+    c = one_channel(h.query.get("channel", ""))
+    p = work.playbook(c["id"])
+    return {"channel": c["id"], "title": c["title"], "site": c["site"], "rows": research.finds(c["id"]),
+            "rivals": db.rows("SELECT id, site, title, handle, subs, checked, note FROM rivals WHERE channel=? ORDER BY title COLLATE NOCASE", c["id"]),
+            "rules": {k: p[k] for k in ("times", "days", "formats", "topics")}, "checked": db.setting("researched", {}).get(c["id"]),
+            "can_search": bool(db.one("SELECT 1 AS x FROM channels WHERE site='youtube' AND status='ok'")), "ask": brief.ask("ideas", brief.name(c))}
+
+
+@route("POST", "/api/rivals")
+def add_rival(h):
+    channel, who = text_of(h.json(), "channel", "who")
+    return {"id": research.add_rival(one_channel(channel)["id"], who)}
+
+
+@route("POST", r"/api/rivals/(\d+)/remove")
+def remove_rival(h, rid):
+    research.remove_rival(int(rid))
+
+
+@route("POST", "/api/research/check")
+def check_rivals(h):
+    channel, = text_of(h.json(), "channel")
+    return {"found": research.check(one_channel(channel)["id"])}
+
+
+@route("POST", "/api/research/search")
+def search(h):
+    channel, words = text_of(h.json(), "channel", "words")
+    return research.search(one_channel(channel)["id"], words)
+
+
+@route("POST", r"/api/finds/(save|hide)")
+def settle_find(h, what):
+    channel, video = text_of(h.json(), "channel", "video")
+    return {"id": research.keep(channel, video)} if what == "save" else research.hide(channel, video)
+
+
+@route("GET", "/api/results")
+def results(h):
+    pick = h.query.get("channel", "")
+    c = db.one("SELECT * FROM channels WHERE id=?", pick)
+    return {**learn.results(pick), "suggestions": work.suggestions(c["id"]) if c else [], "ask": c and brief.ask("lessons", brief.name(c))}
+
+
+# ---- backup, health and updates
+
+@route("GET", "/api/health")
+def read_health(h):
+    return {**health.checks(), "backup": backup.state()}
+
+
+@route("POST", "/api/skill")
+def renew_skill(h):
+    from . import cli
+    cli.add_skill(cli.SKILLS)
+
+
+@route("POST", "/api/update")
+def update(h):
+    if h.server.busy():
+        raise DeskError("Desk is still working. Try again when it is done.", "busy", 409)
+    health.update()
+    h.server.begin(stop_soon, h.server)
+
+
+def stop_soon(server):
+    time.sleep(1)  # the answer goes out first
+    server.shutdown()
+
+
+@route("POST", "/api/backup/on")
+def backup_on(h):
+    token, name = text_of(h.json(), "token", "name")
+    return {"old": backup.connect(token, name or backup.NAME)["old"]}
+
+
+@route("POST", "/api/backup/off")
+def backup_off(h):
+    backup.off()
+
+
+@route("POST", "/api/backup/now")
+def backup_now(h):
+    return backup.now()
+
+
+@route("GET", "/api/backup/days")
+def backup_days(h):
+    return {"rows": [{"day": f["day"], "size": f["size"]} for f in backup.days()]}
+
+
+@route("POST", "/api/backup/restore")
+def backup_restore(h):
+    day, = text_of(h.json(), "day")
+    if h.server.busy():
+        raise DeskError("Desk is still working. Try again when the sync or upload has finished.", "busy", 409)
+    backup.restore(day)
+
+
 @route("POST", "/api/quit")
 def quit_desk(h):
     if h.server.busy():
@@ -531,7 +755,7 @@ def serve(port=8757):
     print(f"Desk is running on this computer, port {server.port}.", flush=True)
     server.begin(actions.tidy)
     server.begin(server.look_after)
-    server.begin(sync.sync, not due())
+    server.begin(health.full_sync, not due())
     try:
         server.serve_forever()
     except KeyboardInterrupt:

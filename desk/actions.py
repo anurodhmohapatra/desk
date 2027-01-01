@@ -348,6 +348,8 @@ def plan(details):
     keep = {k: d[k] for k in ("title", "description", "tags", "when", "at", "ai", "thumbnail", "subtitles")}
     keep["kids"] = d.get("kids")
     keep["again"] = bool(d.get("again"))
+    if d.get("idea"):
+        keep["idea"] = d["idea"]
     return {"channel": channel["id"], "site": channel["site"], "channel_title": channel["title"], "file": path.name, "size": path.stat().st_size,
             "hash": code, "path": str(path.resolve()), "details": keep,
             "before": {"at": before["created"], "video": before["video"], "state": before["state"]} if before else None}

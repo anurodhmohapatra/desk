@@ -37,11 +37,17 @@ made-up numbers are thrown away when it stops. Already installed? Run `desk demo
 - Upload, schedule and edit videos, with thumbnails and SRT subtitles
 - Read, answer and hide comments. Even that one person who writes the same word eleven times
 - Instagram beside them: Reels and posts with their numbers, comments, and posting Reels
+- A playbook for each channel: how it sounds, what works, what to never do. You can edit it and undo anything
+- An ideas board, from first thought to script to finished video to what you learned
+- Research: other channels' videos that did far better than usual, which usually means the idea was good
+- Results after 48 hours and 7 days: was it the opening, the middle or the topic?
+- A private backup on your own GitHub, one file a day
 - A database of your numbers that you, or your AI tool, can ask anything
 - Dark mode, because we know who you are
 
-There is no Desk server and no Desk account. Your data goes between Google or Meta and your computer. We could not sell it even if
-we had a business model.
+There is no Desk server and no Desk account. Your data goes between Google or Meta and your computer, and to your own private
+GitHub repository if you turn the backup on. Once a day Desk looks at one public file on GitHub to see if there is a newer version.
+We could not sell your data even if we had a business model.
 
 ## Install
 
@@ -107,7 +113,7 @@ follow your choice from the next time. Choose "Browser tab" there to go back. Wi
 
 To pick only for one time, use `desk open --window` or `desk open --tab`.
 
-To update later, run `uv tool upgrade desk`, then `desk install` again (with `--no-daily` if you left the morning sync out).
+When there is a newer Desk, "Backup and health" in the sidebar has a button for it. To do it yourself, run `uv tool upgrade desk`, then `desk install` again (with `--no-daily` if you left the morning sync out).
 
 ## Setup, also known as the price
 
@@ -136,6 +142,35 @@ What is different from YouTube:
 - Captions can only be changed in the Instagram app. Desk posts Reels, not pictures or stories.
 - The token can end. Desk tells you, and you make a new one.
 
+## Growing a channel
+
+The loop is: research, idea, script, video, result, better playbook. Desk keeps every step, and Claude does the thinking.
+
+1. **Playbook.** Choose a channel and open Playbook. Copy the request there into Claude Code. It reads your best and newest videos
+   and drafts how your channel works. You check it, change it and save it. YouTube and Instagram have separate ones. If they are the same brand,
+   link them: each part then has a switch for shared or only here.
+2. **Research.** Follow a few channels on your subject. Desk looks once a day for videos with many more views than that creator
+   usually gets. Save the good ones as ideas.
+3. **Ideas.** Ask Claude for ideas or a script from any idea. It writes in your channel's voice, and you choose the opening first.
+4. **Make the video.** Desk does not do this part. When the file is ready, press "Upload this" on the idea.
+5. **Results.** After 48 hours and 7 days Desk says what held the video back, compared with your own usual. Claude can suggest
+   changes to the playbook. Nothing changes until you accept.
+
+The scores in Research are Desk's own estimate, not YouTube's or Instagram's. Nobody can promise views, including us.
+
+Every save of a playbook, idea or script is kept, so you can always go back.
+
+## Backup
+
+Open "Backup and health" in the sidebar and press "Turn on backup". Desk makes a private repository called `desk-backup` in your own
+GitHub account and saves one file there each day, for the last 30 days. If you use GitHub's `gh` program, there is nothing to type.
+Otherwise Desk shows you how to make a token.
+
+- In it: numbers, playbooks, ideas, scripts, upload history and comments. Not in it: your sign-ins.
+- Desk checks that the repository is still private every time. If it is not, it sends nothing.
+- **New computer?** Install Desk, open "Bring back your backup" on the first page, turn it on with the same name, and choose a day.
+  Then sign in to each channel again. What was there before is kept once, so this can be undone too.
+
 ## Use it from Claude Code
 
 Nothing to copy, nothing to clone. `desk install` already put the skill in `~/.claude/skills`, so it works in every session, in
@@ -143,6 +178,8 @@ any folder. Start a new session and ask normal questions:
 
 - "How are my channels doing?"
 - "Where do people leave my last Short, and what was I saying?"
+- "What should I make next for @you?"
+- "Write the script for idea 12"
 - "Upload film.mp4 to @you, public on Sunday at 10"
 
 Claude can read freely. For anything that changes your channel, the skill tells it to show you the details and wait for your
@@ -201,7 +238,8 @@ It carries on from where it stopped. Open Desk again, or run `desk resume`.
 YouTube takes two to three days to finish counting. Views are live. Refreshing faster does not help. We tried.
 
 **Will it make my channel grow?**
-No. It shows you exactly where people got bored. What you do with that pain is up to you.
+It can't promise that, and neither can anyone else. It shows you where people got bored, what works for others, and helps you
+write the next one. Making it is still up to you.
 
 **Does it do LinkedIn?**
 Not yet. It does [Instagram](#instagram). The name is "Desk" and not "YouTube Something" so we could keep that option open without an awkward rebrand.
@@ -217,10 +255,11 @@ Open an issue and say what you did, what you expected and what happened. "It doe
 | What | Where it is kept |
 |---|---|
 | Key, sign-ins and Instagram token | Keychain on Mac, Credential Manager on Windows, the system keyring on Linux |
-| Numbers, comments, upload history | `~/Library/Application Support/Desk` on Mac, `%LOCALAPPDATA%\Desk` on Windows |
+| Numbers, comments, upload history, playbooks, ideas | `~/Library/Application Support/Desk` on Mac, `%LOCALAPPDATA%\Desk` on Windows |
 
 - Desk answers only to your own computer. Other websites and other devices can't use it.
-- `desk uninstall` takes away the icon, the daily sync and the skill. Removing a channel in Desk deletes its data and sign-in.
+- `desk uninstall` takes away the icon, the daily sync and the skill. Removing a channel in Desk deletes its data and sign-in, but keeps the
+  playbook and ideas you wrote. Backups on GitHub keep the old data for up to 30 days.
 - YouTube allows 100 uploads and 10,000 units of other work a day for each key. A sync uses few of them. Adding or replacing
   subtitles uses about 450.
 
@@ -238,8 +277,7 @@ cd desk
 uv run pytest -n auto
 ```
 
-The tests use a stand-in YouTube and Instagram on your computer (`tests/fake_youtube.py`, `tests/fake_instagram.py`), so no
-real channel is harmed.
+The tests use a stand-in YouTube, Instagram and GitHub on your computer (`tests/fake_*.py`), so no real channel is harmed.
 
-Desk uses YouTube API Services. It is not made or endorsed by YouTube, Google, Instagram or Meta. [MIT license](LICENSE): do what you like
+Desk uses YouTube API Services. It is not made or endorsed by YouTube, Google, Instagram or Meta. Parts of the writing guides come from [youtube-agent-skill](desk/guides/CREDITS.md). [MIT license](LICENSE): do what you like
 with it, and if it breaks, you may keep both pieces.
