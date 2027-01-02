@@ -13,11 +13,11 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS channels(
   id TEXT PRIMARY KEY, title TEXT, handle TEXT, subs INTEGER, uploads TEXT, colour INTEGER,
   status TEXT DEFAULT 'ok', note TEXT, language TEXT, totals TEXT, upto TEXT,
-  added TEXT, videos_at TEXT, numbers_at TEXT, comments_at TEXT);
+  added TEXT, videos_at TEXT, numbers_at TEXT, comments_at TEXT, site TEXT DEFAULT 'youtube');
 CREATE TABLE IF NOT EXISTS videos(
   id TEXT PRIMARY KEY, channel TEXT NOT NULL REFERENCES channels(id) ON DELETE CASCADE,
   title TEXT, description TEXT, tags TEXT, published TEXT, publish_at TEXT, privacy TEXT, seconds INTEGER,
-  format TEXT, thumb TEXT, topics TEXT, views INTEGER, likes INTEGER, comments INTEGER, refreshed TEXT);
+  format TEXT, thumb TEXT, topics TEXT, views INTEGER, likes INTEGER, comments INTEGER, refreshed TEXT, link TEXT);
 CREATE INDEX IF NOT EXISTS videos_channel ON videos(channel, published);
 CREATE TABLE IF NOT EXISTS snapshots(
   video TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE, at TEXT, views INTEGER, PRIMARY KEY(video, at));
@@ -29,6 +29,9 @@ CREATE TABLE IF NOT EXISTS video_days(
 CREATE TABLE IF NOT EXISTS video_numbers(
   video TEXT PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE, upto TEXT, views INTEGER, engaged INTEGER,
   minutes INTEGER, watched REAL, subs INTEGER, likes INTEGER, views28 INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS post_numbers(
+  video TEXT PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE, at TEXT, reach INTEGER, saved INTEGER, shares INTEGER,
+  follows INTEGER, watch_ms REAL, skipped REAL);
 CREATE TABLE IF NOT EXISTS retention(
   video TEXT PRIMARY KEY REFERENCES videos(id) ON DELETE CASCADE, upto TEXT, points TEXT);
 CREATE TABLE IF NOT EXISTS traffic(
@@ -52,6 +55,9 @@ CREATE TABLE IF NOT EXISTS jobs(
   owner TEXT, beat TEXT);
 CREATE TABLE IF NOT EXISTS settings(name TEXT PRIMARY KEY, value TEXT);
 """
+# Columns that came later, for a database made by an older Desk.
+ADDED = [("channels", "site", "TEXT DEFAULT 'youtube'"), ("videos", "link", "TEXT")]
+COLOURS = 8  # --c0 to --c7 in style.css
 
 
 def home():
@@ -72,7 +78,7 @@ def now():
 
 
 def when(text):
-    """A time stored by us or sent by YouTube, as an aware datetime."""
+    """A time stored by us or sent by YouTube or Instagram, as an aware datetime."""
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
@@ -89,6 +95,12 @@ def _prepare(path):
             try:
                 con.execute("PRAGMA journal_mode=WAL")
                 con.executescript(SCHEMA)
+                con.execute("BEGIN IMMEDIATE")  # two programs at once: the second one finds the columns already there
+                for table, name, kind in ADDED:
+                    if name not in {r[1] for r in con.execute(f"PRAGMA table_info({table})")}:
+                        con.execute(f"ALTER TABLE {table} ADD COLUMN {name} {kind}")
+                _part_colours(con)
+                con.commit()
                 break
             except sqlite3.OperationalError as e:
                 if "locked" not in str(e) or turn == 99:
@@ -138,6 +150,24 @@ def put(con, table, row):
     change = ", ".join(f"{n}=excluded.{n}" for n in names if n not in keys) or f"{keys[0]}=excluded.{keys[0]}"
     con.execute(f"INSERT INTO {table}({', '.join(names)}) VALUES({', '.join('?' * len(names))}) "
                 f"ON CONFLICT({', '.join(keys)}) DO UPDATE SET {change}", [row[n] for n in names])
+
+
+def _part_colours(con):
+    """An older Desk had fewer colours, so two channels may share one. The one added later gets a free colour."""
+    have = con.execute("SELECT id, colour FROM channels ORDER BY added, id").fetchall()
+    free, seen = [c for c in range(COLOURS) if c not in {c for _, c in have}], set()
+    for channel, c in have:
+        if c in seen and free:
+            con.execute("UPDATE channels SET colour=? WHERE id=?", (free.pop(0), channel))
+        seen.add(c)
+
+
+def colour(con, channel):
+    """The colour a channel has, or for a new one the first that no other channel uses."""
+    have = {r["id"]: r["colour"] for r in con.execute("SELECT id, colour FROM channels")}
+    if channel in have:
+        return have[channel]
+    return next((c for c in range(COLOURS) if c not in have.values()), len(have) % COLOURS)
 
 
 def setting(name, default=None):

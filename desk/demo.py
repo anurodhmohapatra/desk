@@ -7,7 +7,7 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from urllib.parse import quote
 
-from . import db, google, vault
+from . import db, google, instagram, vault
 
 NOTE = "This is the demo, so nothing was changed. For your own channels, install Desk and run: desk open"
 stamp = lambda t: t.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -105,11 +105,12 @@ def fill():
 
 
 def prepare(folder):
-    """From here on, this program uses `folder`, keeps sign-ins in memory only and cannot reach Google."""
+    """From here on, this program uses `folder`, keeps sign-ins in memory only and cannot reach Google or Instagram."""
     os.environ["DESK_HOME"] = str(folder)
     kept = {}
     vault.load, vault.save, vault.forget = kept.get, kept.__setitem__, lambda name: kept.pop(name, None)
-    google.HOSTS.update(dict.fromkeys(google.HOSTS, "http://127.0.0.1:9/"))
+    for site in (google, instagram):
+        site.HOSTS.update(dict.fromkeys(site.HOSTS, "http://127.0.0.1:9/"))
     fill()
 
 

@@ -1,4 +1,4 @@
-"""Bring the numbers from YouTube into the database. Each part is saved as soon as it arrives."""
+"""Bring the numbers from YouTube and Instagram into the database. Each part is saved as soon as it arrives."""
 import csv
 import io
 import json
@@ -9,7 +9,7 @@ from datetime import date, datetime, timedelta, timezone
 from urllib.parse import unquote
 from zoneinfo import ZoneInfo
 
-from . import DeskError, db, google
+from . import DeskError, db, google, instagram
 
 PACIFIC = ZoneInfo("America/Los_Angeles")  # YouTube's reports count days in this time
 FOLLOW_DAYS = 35      # how long a video's own daily numbers are followed
@@ -35,10 +35,8 @@ def pacific_day(at):
 def add_channel(me):
     """Save a channel that has just signed in."""
     with db.connect() as con:
-        used = {r["colour"] for r in con.execute("SELECT colour FROM channels WHERE id<>?", (me["id"],))}
-        old = con.execute("SELECT colour FROM channels WHERE id=?", (me["id"],)).fetchone()
-        colour = old["colour"] if old else next((c for c in range(6) if c not in used), len(used) % 6)
-        _channel(con, me, colour=colour, status="ok", note=None, **({} if old else {"added": db.now()}))
+        old = con.execute("SELECT 1 FROM channels WHERE id=?", (me["id"],)).fetchone()
+        _channel(con, me, colour=db.colour(con, me["id"]), status="ok", note=None, **({} if old else {"added": db.now()}))
 
 
 def _channel(con, me, **more):
@@ -296,13 +294,18 @@ STEPS = [("videos", videos), ("comments", comments), ("numbers", numbers), ("cli
 
 
 def sync_channel(channel, quick=False):
-    notes = []
-    for name, step in STEPS[:2] if quick else STEPS:
+    notes, steps, short = [], STEPS, 2
+    found = db.one("SELECT site FROM channels WHERE id=?", channel)
+    if not found:
+        return notes  # removed while the channels before it were synced
+    if found["site"] == "instagram":
+        steps, short = instagram.STEPS, 3
+    for name, step in steps[:short] if quick else steps:
         try:
             step(channel)
         except DeskError as e:
             notes.append(f"{name}: {e}")
-            if e.code in ("signin", "offline", "quotaExceeded"):
+            if e.code in ("signin", "offline", "quotaExceeded", "limit", "removed"):
                 break
     db.run("UPDATE channels SET note=? WHERE id=?", "; ".join(notes) or None, channel)
     return notes
@@ -311,7 +314,7 @@ def sync_channel(channel, quick=False):
 def forget_ended():
     """YouTube's rules: 30 days after a sign-in has ended, the channel's data must go. The channel stays in the list."""
     with db.connect() as con:
-        for c in con.execute("SELECT id FROM channels WHERE status='signin' AND videos_at<?", (ago(30),)).fetchall():
+        for c in con.execute("SELECT id FROM channels WHERE site='youtube' AND status='signin' AND videos_at<?", (ago(30),)).fetchall():
             for table in ("videos", "comments", "channel_days", "reach", "reach_reports"):
                 con.execute(f"DELETE FROM {table} WHERE channel=?", (c["id"],))
             con.execute("UPDATE channels SET totals=NULL, upto=NULL WHERE id=?", (c["id"],))
@@ -338,7 +341,7 @@ def sync(quick=False, only=None):
                 continue
             result[c["title"]] = sync_channel(c["id"], quick)
         forget_ended()
-        if result and not all(any("reach YouTube" in n or "reach Google" in n for n in v)
+        if result and not all(any("could not reach" in n for n in v)
                                            for v in result.values()):
             db.save_setting("synced", db.now())
         return result

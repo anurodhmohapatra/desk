@@ -31,13 +31,17 @@ def hours(a, b):
 class Library:
     """All videos with their view histories, read once per page."""
 
-    def __init__(self):
+    def __init__(self, pick=""):
+        """`pick` is a channel, a site ("youtube" or "instagram"), or nothing for everything."""
         self.now = db.now()
-        self.channels = db.rows("SELECT * FROM channels ORDER BY added, id")
+        self.channels = [c for c in db.rows("SELECT * FROM channels ORDER BY added, id") if pick in ("", c["site"], c["id"])]
         self.by_channel = {c["id"]: c for c in self.channels}
         self.videos = db.rows("SELECT v.*, n.upto, n.views AS counted, n.engaged, n.watched, n.subs, n.views28, "
-                              "n.likes AS counted_likes FROM videos v LEFT JOIN video_numbers n ON n.video=v.id "
+                              "n.likes AS counted_likes, p.reach, p.saved, p.shares, p.follows, p.watch_ms, p.skipped FROM videos v "
+                              "LEFT JOIN video_numbers n ON n.video=v.id LEFT JOIN post_numbers p ON p.video=v.id "
                               "ORDER BY v.published DESC")
+        if pick:
+            self.videos = [v for v in self.videos if v["channel"] in self.by_channel]
         self.out = [v for v in self.videos if v["privacy"] != "private"]
         self.days, self.snaps, self.clicks = {}, {}, {}
         for r in db.rows("SELECT * FROM video_days ORDER BY day"):
@@ -97,6 +101,12 @@ class Library:
 
     def rates(self, v):
         n = v["counted"]
+        if self.by_channel[v["channel"]]["site"] == "instagram":
+            seen = v["views"]
+            return {"stayed": None if v["skipped"] is None else max(0, 100 - v["skipped"]), "watched": None, "clicks": None,
+                    "likes": 100 * v["likes"] / seen if seen and v["likes"] is not None else None, "subs": v["follows"],
+                    "reach": v["reach"], "saved": v["saved"], "shares": v["shares"],
+                    "average": None if v["watch_ms"] is None else v["watch_ms"] / 1000}
         return {"stayed": min(100, 100 * v["engaged"] / n) if n else None, "watched": v["watched"] if n else None,
                 "likes": 100 * v["counted_likes"] / n if n else None, "subs": v["subs"] if n else None,
                 "clicks": self.clicks.get(v["id"])}
@@ -105,43 +115,46 @@ class Library:
         c = self.by_channel[v["channel"]]
         return {"id": v["id"], "title": short_title(v["title"]), "channel": c["title"], "channel_id": c["id"],
                 "colour": c["colour"], "format": v["format"], "seconds": v["seconds"], "thumb": v["thumb"],
-                "published": v["published"], "publish_at": v["publish_at"], "privacy": v["privacy"], "views": v["views"]}
+                "published": v["published"], "publish_at": v["publish_at"], "privacy": v["privacy"], "views": v["views"],
+                "site": c["site"], "link": v["link"]}
 
 
 def channel_card(c):
-    from . import google
-    return {"id": c["id"], "title": c["title"], "handle": c["handle"], "colour": c["colour"], "subs": c["subs"],
-            "status": c["status"], "note": c["note"], "write": google.can_write(c["id"])}
+    views = json.loads(c["totals"])["views"] if c["totals"] else None
+    return {"views28": views or (views if c["site"] == "instagram" else None),  # YouTube's 0 can mean "not counted yet"
+            "id": c["id"], "site": c["site"], "title": c["title"], "handle": c["handle"], "colour": c["colour"], "subs": c["subs"],
+            "status": c["status"], "note": c["note"], "write": actions.can_write(c["id"])}
 
 
 def totals(lib, c):
     """The channel's counted numbers, or None while YouTube has not counted any of its videos."""
     t = json.loads(c["totals"]) if c["totals"] else None
-    if t and not t["views"] and not any(v["channel"] == c["id"] and str(sync.pacific_day(v["published"])) <= c["upto"]
+    if t and c["site"] == "youtube" and not t["views"] and not any(v["channel"] == c["id"] and str(sync.pacific_day(v["published"])) <= c["upto"]
                                         for v in lib.out):
         return None
     return t
 
 
-def overview():
-    lib = Library()
+def overview(pick=""):
+    lib = Library(pick)
     chans = []
     for c in lib.channels:
         t = totals(lib, c)
-        chans.append({"id": c["id"], "title": c["title"], "colour": c["colour"], "subs": c["subs"], "note": c["note"],
+        chans.append({"id": c["id"], "site": c["site"], "title": c["title"], "colour": c["colour"], "subs": c["subs"], "note": c["note"],
                       "status": c["status"], "ready": bool(c["numbers_at"]), "views": t and t["views"],
-                      "stayed": min(100, 100 * t["engaged"] / t["views"]) if t and t["views"] else None,
-                      "watched": t["watched"] if t and t["views"] else None})
+                      "stayed": min(100, 100 * t["engaged"] / t["views"]) if t and t["views"] and "engaged" in t else None,
+                      "watched": t.get("watched") if t and t["views"] else None,
+                      "reach": t.get("reach") if t else None})
     upto = max((c["upto"] for c in lib.channels if c["upto"]), default=None)
     return {"channels": chans, "upto": upto, "headline": headline(lib), "days": views_each_day(lib, upto),
-            "gaining": gaining(lib), "coming": [lib.card(v) for v in coming(lib)][:4], "count": len(lib.out),
-            "videos": len(lib.videos), "earning": earning(lib), "first": bool(chans) and not any(c["ready"] for c in chans),
+            "gaining": gaining(lib), "coming": coming_cards(lib)[:4], "count": len(lib.out),
+            "videos": len(lib.videos), "earning": earning(lib), "latest": [{**lib.card(v), **lib.rates(v)} for v in lib.out[:8]], "first": bool(chans) and not any(c["ready"] for c in chans),
             "clicks": bool(lib.clicks), "long": any(v["format"] == "L" for v in lib.out)}
 
 
 def headline(lib):
     """How few videos brought two thirds of the views, for the channel with the most views."""
-    best = max((c for c in lib.channels if c["totals"]), key=lambda c: json.loads(c["totals"])["views"], default=None)
+    best = max((c for c in lib.channels if c["totals"] and c["site"] == "youtube"), key=lambda c: json.loads(c["totals"])["views"], default=None)
     total = json.loads(best["totals"])["views"] if best else 0
     got = sorted((v["views28"] for v in lib.out if best and v["channel"] == best["id"] and v["views28"]), reverse=True)
     if not total or len(got) < 4:
@@ -156,14 +169,19 @@ def headline(lib):
 
 
 def views_each_day(lib, upto, length=8):
+    rows = [r for r in db.rows("SELECT channel, day, views FROM channel_days") if r["channel"] in lib.by_channel]
+    upto = upto or max((r["day"] for r in rows), default=None)
     if not upto:
         return []
     end = datetime.fromisoformat(upto).date()
     days = [str(end - timedelta(days=i)) for i in range(length - 1, -1, -1)]
-    got = {r["day"]: r["views"] for r in db.rows("SELECT day, sum(views) AS views FROM channel_days WHERE day>=? "
-                                                 "GROUP BY day", days[0])}
+    got = {"youtube": {}, "instagram": {}}
+    for r in rows:
+        of = got[lib.by_channel[r["channel"]]["site"]]
+        of[r["day"]] = of.get(r["day"], 0) + (r["views"] or 0)
     sent = [db.when(v["published"]).astimezone().date().isoformat() for v in lib.out]
-    found = [{"day": d, "views": got.get(d, 0), "videos": sent.count(d)} for d in days]
+    found = [{"day": d, "views": sum(g.get(d, 0) for g in got.values()), "instagram": got["instagram"].get(d, 0),
+              "videos": sent.count(d)} for d in days]
     while found and not found[0]["views"] and not found[0]["videos"]:
         found.pop(0)  # nothing had happened yet
     return found
@@ -188,7 +206,7 @@ def gaining(lib):
             continue
         for v in mine:
             before = 0 if v["published"] >= start else was[v["id"]]
-            if before is not None and v["views"] > before:
+            if before is not None and (v["views"] or 0) > before:
                 items.append({**lib.card(v), "gain": v["views"] - before, "days": round(hours(v["published"], lib.now) / 24)})
         since = min(since or start, start)
     items.sort(key=lambda i: -i["gain"])
@@ -199,10 +217,30 @@ def coming(lib):
     return sorted((v for v in lib.videos if v["publish_at"] and v["publish_at"] > lib.now), key=lambda v: v["publish_at"])
 
 
+def planned(lib):
+    """Reels that Desk will post later, shaped like the waiting videos that YouTube holds."""
+    out = []
+    for j in db.rows("SELECT * FROM jobs WHERE state='planned'"):
+        d, c = json.loads(j["details"]), lib.by_channel.get(j["channel"])
+        if not c:
+            continue  # another channel than the chosen one
+        out.append({"id": f"job{j['id']}", "job": j["id"], "title": short_title(d["title"]), "channel": c["title"],
+                    "channel_id": c["id"], "colour": c["colour"], "format": "R", "seconds": None, "thumb": None,
+                    "published": j["created"], "publish_at": d["at"], "privacy": "private", "views": None, "site": c["site"],
+                    "link": None})
+    return out
+
+
+def coming_cards(lib):
+    return sorted([lib.card(v) for v in coming(lib)] + planned(lib), key=lambda v: v["publish_at"])
+
+
 def earning(lib):
     tiers = json.loads(files("desk").joinpath("targets.json").read_text())["tiers"]
     out = []
     for c in lib.channels:
+        if c["site"] != "youtube":
+            continue
         t = totals(lib, c)
         shorts = [v for v in lib.out if v["channel"] == c["id"]]
         use_shorts = sum(v["format"] == "S" for v in shorts) * 2 > len(shorts)
@@ -252,7 +290,7 @@ def video(vid):
     if not v:
         actions.video_of(vid)  # raises the plain message
     times, age = lib.against(v)
-    mine, others = lib.rates(v), [lib.rates(o) for o in lib.like(v) if o["counted"]]
+    mine, others = lib.rates(v), [lib.rates(o) for o in lib.like(v) if o["counted"] or o["reach"] is not None]
 
     def usual(name):
         have = [o[name] for o in others if o[name] is not None]
@@ -304,7 +342,7 @@ def watching(lib, v):
 
 def schedule():
     lib = Library()
-    return {"videos": [lib.card(v) for v in lib.videos if v["privacy"] != "private" or v["publish_at"]],
+    return {"videos": [lib.card(v) for v in lib.videos if v["privacy"] != "private" or v["publish_at"]] + planned(lib),
             "channels": [channel_card(c) for c in lib.channels]}
 
 
@@ -322,7 +360,7 @@ def comment_list():
 
 def job_card(j):
     d = json.loads(j["details"])
-    c = db.one("SELECT title, colour FROM channels WHERE id=?", j["channel"])
+    c = db.one("SELECT title, colour, site FROM channels WHERE id=?", j["channel"])
     return {"id": j["id"], "state": j["state"], "title": d["title"], "channel": c["title"], "colour": c["colour"],
-            "sent": j["sent"], "size": j["size"], "video": j["video"], "note": j["note"], "when": d["when"], "at": d["at"],
+            "site": c["site"], "sent": j["sent"], "size": j["size"], "video": j["video"], "note": j["note"], "when": d["when"], "at": d["at"],
             "created": j["created"]}

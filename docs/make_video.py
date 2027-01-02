@@ -92,7 +92,7 @@ def film(browser, base, path):
     f.say("All your channels in one place (these are made up)")
     f.hold(3)
     f.say("What is gaining views right now")
-    f.scroll(420)
+    f.scroll(130)
     f.hold(2)
     f.click("a[href='/videos/demo0000002']")
     f.say("The moment people leave your video")
