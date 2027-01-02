@@ -1,12 +1,15 @@
 """Makes docs/demo.mp4, docs/demo.gif and docs/social.png from the demo's made-up channels. Needs Chrome and ffmpeg.
 
     uv run --with playwright python docs/make_video.py
+    uv run --with playwright python docs/make_video.py social    (only the picture)
 """
 import base64
+import json
 import subprocess
 import sys
 import tempfile
 import threading
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import requests
@@ -15,7 +18,7 @@ from playwright.sync_api import sync_playwright
 HERE, ROOM = Path(__file__).parent, Path(tempfile.mkdtemp())
 sys.path.insert(0, str(HERE.parent))
 
-from desk import demo, server  # noqa: E402
+from desk import db, demo, server  # noqa: E402
 
 FPS, W, H = 15, 1280, 800
 COMMAND = "uvx --from git+https://github.com/anurodhmohapatra/desk desk demo"
@@ -121,13 +124,34 @@ def film(browser, base, path):
     print(f"{f.n / FPS:.0f} seconds")
 
 
-def social(browser):
+def add_instagram():
+    """A made-up Instagram account, only for the picture: the demo itself has YouTube channels."""
+    account, now = "demoinstagram", datetime.now(timezone.utc).replace(microsecond=0)
+    upto = datetime.fromisoformat(db.one("SELECT max(upto) AS upto FROM channels")["upto"]).date()
+    views = [round(1500 * (1 + .9 / (1 + d)) * (1 + .12 * (-1) ** d)) for d in range(28)]
+    with db.connect() as con:
+        db.put(con, "channels", {"id": account, "site": "instagram", "title": "Tiny Kitchen on Instagram", "handle": "@tinykitchen.demo",
+            "subs": 460, "colour": 2, "status": "ok", "added": demo.stamp(now + timedelta(seconds=9)), "upto": str(upto), "videos_at": demo.stamp(now),
+            "numbers_at": demo.stamp(now), "comments_at": demo.stamp(now), "totals": json.dumps({"views": sum(views), "reach": sum(views) // 2})})
+        for d, n in enumerate(views):
+            db.put(con, "channel_days", {"channel": account, "day": str(upto - timedelta(days=d)), "views": n})
+        for i, (title, age, seen, sign, colours) in enumerate([("The rice trick, in ten seconds", 1, 3400, "🍚", "#F09AC8,#9B2C6B"),
+                                                               ("Chutney, but faster", 3, 9800, "🌶️", "#FF8A5B,#9B2226")]):
+            db.put(con, "videos", {"id": f"{account}{i}", "channel": account, "title": title, "published": demo.stamp(now - timedelta(days=age)),
+                "privacy": "public", "format": "R", "thumb": demo.picture(sign, colours, True), "views": seen, "likes": seen // 20, "comments": 0})
+            db.put(con, "post_numbers", {"video": f"{account}{i}", "at": demo.stamp(now), "reach": seen // 2, "skipped": 31 - 4 * i})
+
+
+def social(browser, base, path):
     """The picture shown when the GitHub link is shared. Upload it by hand in the repository's settings."""
-    page = browser.new_page(viewport={"width": 1280, "height": 640})
-    shot = "data:image/png;base64," + base64.b64encode((HERE / "overview.png").read_bytes()).decode()
+    add_instagram()
+    page = browser.new_page(viewport={"width": 1280, "height": 1130}, color_scheme="light")
+    page.goto(base + path, wait_until="networkidle")
+    shot = "data:image/png;base64," + base64.b64encode(page.screenshot()).decode()
+    page.set_viewport_size({"width": 1280, "height": 640})
     page.set_content(f'<body style="margin:0;height:640px;overflow:hidden;position:relative;background:#F1F3F6;color:#16181D;{FONT}">'
                      f'<div style="position:absolute;left:64px;top:130px;width:450px"><img src="{LOGO}" width="104" style="margin-left:-8px"><h1 style="font-size:76px;margin:16px 0 10px;letter-spacing:-.02em">Desk</h1>'
-                     '<p style="font-size:33px;line-height:1.3;margin:0">A free YouTube dashboard that runs on your own computer</p></div>'
+                     '<p style="font-size:33px;line-height:1.3;margin:0">A free YouTube and Instagram dashboard that runs on your own computer</p></div>'
                      f'<img src="{shot}" style="position:absolute;left:570px;top:72px;width:860px;border:1px solid #DFE2E6;border-radius:12px;box-shadow:0 20px 60px #16181d2e"></body>')
     page.screenshot(path=HERE / "social.png")
 
@@ -136,9 +160,16 @@ demo.prepare(ROOM / "desk")
 desk = server.Desk(0, demo=demo.NOTE)
 threading.Thread(target=desk.serve_forever, daemon=True).start()
 base = f"http://127.0.0.1:{desk.port}"
-path = requests.post(base + "/api/launch", headers={"X-Desk-Key": desk.key, "X-Desk": "1"}, timeout=5).json()["path"]
+
+
+def link():
+    """A link that signs one window in, once."""
+    return requests.post(base + "/api/launch", headers={"X-Desk-Key": desk.key, "X-Desk": "1"}, timeout=5).json()["path"]
+
+
 with sync_playwright() as p:
     browser = p.chromium.launch(channel="chrome")
-    film(browser, base, path)
-    social(browser)
+    if sys.argv[1:] != ["social"]:
+        film(browser, base, link())
+    social(browser, base, link())
     browser.close()
